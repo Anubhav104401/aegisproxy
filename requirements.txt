@@ -1,0 +1,45 @@
+# -- Core framework --
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+httpx==0.28.1
+
+# -- Pydantic / config --
+pydantic==2.10.5
+pydantic-settings==2.7.1
+
+# -- LLM SDKs --
+litellm>=1.30.0
+tiktoken==0.8.0
+
+# -- Embeddings --
+sentence-transformers==3.3.1
+
+# -- Vector store --
+numpy>=1.24.0
+faiss-cpu>=1.9.0
+
+# -- Cache store --
+redis==5.2.1
+
+# -- Telemetry DB --
+sqlmodel==0.0.22
+sqlalchemy==2.0.37
+
+# -- Structured logging --
+structlog==24.4.0
+
+# -- YAML config --
+pyyaml==6.0.2
+
+# -- Dev / testing --
+pytest==8.3.4
+pytest-asyncio==0.25.2
+ruff==0.9.4
+
+# -- Static file serving --
+aiofiles>=24.1.0
+
+# -- OpenTelemetry (SDK always installed; activated only when ENABLE_OTEL=true) --
+opentelemetry-sdk>=1.20.0
+opentelemetry-exporter-otlp-proto-grpc>=1.20.0
+opentelemetry-instrumentation-fastapi>=0.41b0
