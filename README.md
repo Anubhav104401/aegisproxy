@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="./docs/assets/architecture.png" alt="AegisProxy Architecture" width="100%"/>
-</p>
+
 
 <h1 align="center">AegisProxy</h1>
 
@@ -216,7 +214,7 @@ X-Model-Selected: gpt-4o    ← upgraded from gpt-3.5-turbo
 
 AegisProxy includes a telemetry dashboard that visualizes request data in real time.
 
-![Dashboard](./docs/assets/dashboard-overview.png)
+
 
 Open `docs/dashboard/index.html` in your browser. The dashboard auto-detects the backend:
 - **Backend running** → shows live data with an "API Connected" badge

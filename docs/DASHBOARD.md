@@ -8,7 +8,7 @@
 
 The dashboard is a standalone static web application located at `docs/dashboard/`. It visualizes telemetry data from the AegisProxy backend in real time and falls back to mock data when the backend is unavailable.
 
-![Dashboard Overview](assets/dashboard-overview.png)
+
 
 ---
 
@@ -128,7 +128,7 @@ These IDs are used by the test suite and JavaScript modules. Do not rename them:
 
 ## Telemetry Charts
 
-![Telemetry Charts](assets/dashboard-telemetry.png)
+
 
 The Telemetry page shows three trend charts:
 - **Daily Cost** — API spend over time (line + area)
