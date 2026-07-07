@@ -1,5 +1,5 @@
 /* ============================================
-   CONTEXTFORGE DASHBOARD – APP CONTROLLER
+   AEGISPROXY DASHBOARD – APP CONTROLLER
    ============================================ */
 
 let _appData = null;

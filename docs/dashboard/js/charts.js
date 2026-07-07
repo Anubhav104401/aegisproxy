@@ -1,5 +1,5 @@
 /* ============================================
-   CONTEXTFORGE DASHBOARD – CHART.JS CHARTS
+   AEGISPROXY DASHBOARD – CHART.JS CHARTS
    ============================================ */
 
 // Store references so we can destroy on page change

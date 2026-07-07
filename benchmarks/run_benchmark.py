@@ -36,7 +36,7 @@ from benchmarks.benchmark_utils import (  # noqa: E402
 
 # ── Configuration ────────────────────────────────────────────────────────
 
-BASE_URL = os.getenv("CONTEXTFORGE_URL", "http://localhost:8000")
+BASE_URL = os.getenv("AEGISPROXY_URL", "http://localhost:8000")
 PROMPTS_PATH = Path(__file__).parent / "prompts_labeled.json"
 RESULTS_DIR = Path(__file__).parent / "results"
 

@@ -1,5 +1,5 @@
 /* ============================================
-   CONTEXTFORGE DASHBOARD – TABLE RENDERING
+   AEGISPROXY DASHBOARD – TABLE RENDERING
    ============================================ */
 
 // ─── PAGINATION STATE ────────────────────────────────────────

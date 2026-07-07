@@ -1,5 +1,5 @@
 /* ============================================
-   CONTEXTFORGE DASHBOARD – MOCK DATA
+   AEGISPROXY DASHBOARD – MOCK DATA
    ============================================ */
 
 // Helpers

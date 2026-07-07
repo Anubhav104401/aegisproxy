@@ -103,9 +103,9 @@ For the **full benchmark** (not dry-run):
 - Redis running (default: `redis://localhost:6379`)
 - OpenAI API key configured (or `OPENAI_BASE_URL` pointing to a mock)
 
-Set `CONTEXTFORGE_URL` env var to override the default base URL:
+Set `AEGISPROXY_URL` env var to override the default base URL:
 ```bash
-CONTEXTFORGE_URL=http://my-server:8000 python benchmarks/run_benchmark.py
+AEGISPROXY_URL=http://my-server:8000 python benchmarks/run_benchmark.py
 ```
 
 ---
