@@ -249,8 +249,8 @@ class ProxyClient:
             add("simple-tier", "openai/gpt-3.5-turbo", settings.openai_api_key)
             add("gpt-3.5-turbo", "openai/gpt-3.5-turbo", settings.openai_api_key)
         if settings.groq_api_key:
-            add("simple-tier", "groq/llama3-8b-8192", settings.groq_api_key)
-            add("groq/llama3-8b-8192", "groq/llama3-8b-8192", settings.groq_api_key)
+            add("simple-tier", "groq/llama-3.3-70b-versatile", settings.groq_api_key)
+            add("groq/llama-3.3-70b-versatile", "groq/llama-3.3-70b-versatile", settings.groq_api_key)
         if settings.gemini_api_key:
             add("simple-tier", "gemini/gemini-2.0-flash", settings.gemini_api_key)
             add("gemini-2.0-flash", "gemini/gemini-2.0-flash", settings.gemini_api_key)
@@ -298,7 +298,7 @@ class ProxyClient:
         # gpt-3.5-turbo → groq/llama3 → gemini-flash
         gpt35_fallbacks: list[str] = []
         if settings.groq_api_key:
-            gpt35_fallbacks.append("groq/llama3-8b-8192")
+            gpt35_fallbacks.append("groq/llama-3.3-70b-versatile")
         if settings.gemini_api_key:
             gpt35_fallbacks.append("gemini-2.0-flash")
         if gpt35_fallbacks:
