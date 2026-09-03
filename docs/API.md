@@ -28,6 +28,139 @@ http://localhost:8000
 | `GET` | `/admin/usage` | Cost/token usage summary with filters |
 | `GET` | `/admin/logs` | Paginated raw request log |
 | `GET` | `/admin/savings` | Total savings (cache + routing) breakdown |
+| `GET` | `/ready` | Readiness probe with per-dependency checks |
+| `GET` | `/metrics` | Prometheus exposition (text/plain; version=0.0.4) |
+
+### Analytics — `/v1/analytics/*`
+
+Each endpoint answers a whole dashboard panel in one round trip. All accept
+`?range=1h|6h|24h|7d|30d|90d|all` (default `24h`) and most accept `?tenant_id=`.
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| `GET` | `/v1/analytics/overview` | Headline KPIs with period-over-period deltas |
+| `GET` | `/v1/analytics/timeseries` | Bucketed requests, cache, cost, latency, tokens, tiers |
+| `GET` | `/v1/analytics/models` | Per-model leaderboard joined with the catalog |
+| `GET` | `/v1/analytics/router` | Tier/category/source mix, confidence histogram, escalations, model card, bandit arms |
+| `GET` | `/v1/analytics/cache` | Hit rate, similarity histogram, index and pointer stats |
+| `GET` | `/v1/analytics/pointers` | Browse the pointer database (`limit`, `offset`, `state`, `search`, `model`, `sort`) |
+| `GET` | `/v1/analytics/savings` | Spend vs baseline, split by cache / routing / compression |
+| `GET` | `/v1/analytics/errors` | Errors by type, by model, over time, plus recent failures |
+| `GET` | `/v1/analytics/health` | Component status, provider circuits, storage, runtime metrics |
+| `GET` | `/v1/analytics/activity` | Newest requests, trimmed for the live feed |
+| `GET` | `/v1/analytics/tenants` | Per-tenant usage and budget consumption |
+
+### Control plane — `/v1/*`
+
+Write operations require `ADMIN_API_KEY` via `X-API-Key` or `Authorization: Bearer`
+(open when the key is unset — see `/v1/control/status`).
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| `GET` | `/v1/history` | Filtered, paginated request history |
+| `GET` | `/v1/history/{request_id}` | One request with its feedback and router events |
+| `GET` | `/v1/history.csv` | CSV export |
+| `DELETE` | `/v1/history` | Retention purge (`?older_than_days=`) 🔒 |
+| `POST` | `/v1/feedback` | Record a quality signal; updates the bandit immediately |
+| `POST` | `/v1/router/explain` | **Dry-run routing — nothing is billed** |
+| `GET` | `/v1/router/info` | Model card, bandit state, catalog |
+| `POST` | `/v1/router/reload` | Hot-reload the catalog and model artifact 🔒 |
+| `POST` | `/v1/router/train` | Retrain the classifier, then reload 🔒 |
+| `POST` | `/v1/cache/sweep` | Reclaim vectors whose payload has expired 🔒 |
+| `POST` | `/v1/cache/persist` | Write the ANN index to disk 🔒 |
+| `DELETE` | `/v1/pointers/{cache_key}` | Evict one cache entry 🔒 |
+| `POST` | `/v1/tenants` | Provision a tenant; returns the key **once** 🔒 |
+| `DELETE` | `/v1/tenants/{id}` | Delete a tenant 🔒 |
+| `POST` | `/v1/tenants/{id}/rotate-key` | Issue a new key 🔒 |
+| `GET` | `/v1/config` | Runtime configuration |
+| `PATCH` | `/v1/config` | Change a runtime setting without a restart 🔒 |
+| `POST` | `/v1/breaker/reset` | Reset circuit breakers 🔒 |
+| `GET` | `/v1/control/status` | Version, schema, auth posture, table counts |
+
+---
+
+## Authentication
+
+| Header | Use |
+|--------|-----|
+| `Authorization: Bearer <key>` | Tenant or admin key |
+| `X-API-Key: <key>` | Same, alternative form |
+
+Keys are stored only as SHA-256 hashes and compared in constant time. With no
+`ADMIN_API_KEY` configured the control plane is **open** — correct for a laptop, and reported
+as such by `/v1/control/status`. Set `REQUIRE_AUTH=true` to also require a tenant key on
+`/v1/chat/completions`.
+
+| Status | Meaning |
+|--------|---------|
+| `401` | Missing or invalid credentials |
+| `402` | Tenant budget exhausted |
+| `429` | Rate limit exceeded (`Retry-After`, `X-RateLimit-*` headers) |
+| `503` | Every upstream deployment for the model group is in cooldown — retryable |
+| `504` | Upstream timed out |
+
+---
+
+## `POST /v1/router/explain`
+
+Dry-run the router. **No provider is called and nothing is billed.**
+
+```bash
+curl -s localhost:8000/v1/router/explain   -H 'Content-Type: application/json'   -d '{"prompt":"Analyze the complexity of this quicksort and prove the average case."}'
+```
+
+```json
+{
+  "tier": "complex",
+  "legacy_tier": "complex",
+  "category": "analytical",
+  "model_selected": "openai/gpt-4o",
+  "confidence": 1.0,
+  "source": "ml+bandit",
+  "reason": "ml:complex@1.00->difficulty:0.88",
+  "escalated": false,
+  "token_count": 31,
+  "decision_latency_ms": 2.14,
+  "candidates": ["openai/gpt-4o", "gemini/gemini-1.5-pro"],
+  "estimated_cost_usd": 0.013645,
+  "baseline_cost_usd": 0.013645,
+  "explanation": {
+    "difficulty": {
+      "score": 0.8821,
+      "terms": {"probability": 0.48, "category": 0.2296, "length": 0.0727, "reasoning": 0.11},
+      "thresholds": {"balanced": 0.32, "complex": 0.72}
+    },
+    "prediction": {
+      "tier_probabilities": {"simple": 0.0, "complex": 1.0},
+      "neighbour_agreement": 1.0,
+      "neighbours": [{"prompt": "...", "tier": "complex", "similarity": 0.83}],
+      "top_signals": [{"feature": "reasoning_marker_hits", "value": 2.0, "contribution": 0.41}]
+    },
+    "bandit": {"arm": "openai/gpt-4o", "explored": false, "scores": {"...": 0.71}},
+    "rule_tier": "complex"
+  }
+}
+```
+
+---
+
+## `POST /v1/feedback`
+
+Records a quality signal and feeds it straight back into the router: the score updates the
+bandit's estimate for the model that served the request, and a `label` becomes a gold
+training row for the next retrain.
+
+```json
+{
+  "request_id": "0f3c…",
+  "score": -1,
+  "label": "complex",
+  "comment": "needed deeper reasoning"
+}
+```
+
+`score` is clamped to `[-1, 1]`. `label` is optional and must be `simple` or `complex`.
+Returns `404` for an unknown `request_id`.
 
 ---
 
@@ -82,6 +215,24 @@ All caching, routing, compression, and telemetry features work transparently reg
 ```
 
 ### Response Headers
+
+| Header | Meaning |
+|--------|---------|
+| `X-Request-ID` | Correlation id; matches the history row |
+| `X-Cache` | `HIT` or `MISS` |
+| `X-Cache-Kind` | `exact` or `semantic` (on a hit) |
+| `X-Similarity` | Cosine similarity of the matched entry |
+| `X-Model-Tier` | `simple`, `balanced` or `complex` |
+| `X-Model-Selected` | The model the router chose |
+| `X-Model-Served` | The model that actually answered — differs when LiteLLM fails over. Cost is attributed to **this** one. |
+| `X-Route-Source` | `ml`, `ml+bandit`, `ml+rules`, `rules`, `override`, `test_mode` |
+| `X-Route-Confidence` | Calibrated confidence of the tier decision |
+| `X-Cost-USD` | Estimated cost of this call |
+| `X-Saved-USD` | Estimated saving against the frontier baseline |
+| `X-Compressed` / `X-Compression-Ratio` | Whether context compression applied |
+| `X-Response-Time-Ms` | Total gateway time |
+
+#### Legacy header reference
 
 | Header | Values | Description |
 |--------|--------|-------------|

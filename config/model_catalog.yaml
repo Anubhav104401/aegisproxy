@@ -1,0 +1,353 @@
+# =====================================================================
+#  AegisProxy - Model Catalog
+# =====================================================================
+#
+#  The routing policy's source of truth. The ML classifier decides *how
+#  hard* a prompt is; this file decides *which models are allowed to
+#  answer it*, and at what assumed price, quality and latency.
+#
+#  Pricing here drives pre-flight routing estimates and the "what would
+#  this have cost on the frontier tier" savings baseline. Realised spend
+#  always comes from litellm.completion_cost() recorded by the success
+#  callback in app/proxy.py.
+#
+#  ---------------------------------------------------------------------
+#  PRICE VERIFICATION
+#  ---------------------------------------------------------------------
+#  Every entry carries `price_checked` (ISO date) and `price_source`.
+#  `price_checked: unverified` means the figure is an estimate nobody has
+#  confirmed against a provider page. The router still uses it and the
+#  dashboard flags it - because a wrong price silently skews every cost
+#  and savings figure the product reports, and a quietly wrong number is
+#  worse than an obviously missing one.
+#
+#  >> Operators: re-check these for your own account and region.
+#     Enterprise agreements, regional rates and promotional pricing all
+#     differ from public list prices.
+#
+#  `quality` is a 0-1 operator-set prior for the bandit's cold start. It
+#  is deliberately coarse - once real feedback arrives, the bandit's own
+#  estimates take over and this number stops mattering.
+#
+#  `requires` names the settings field that must be non-empty for the
+#  model to be considered available. Models whose key is unset are
+#  filtered out of every candidate list automatically.
+# =====================================================================
+
+version: 2
+
+# Tiers, cheapest first. The router escalates rightwards when the
+# difficulty score crosses a threshold, or when a safety rule fires.
+tiers:
+  - simple      # short factual answers, greetings, formatting, classification
+  - balanced    # everyday work: drafting, moderate code, summarisation
+  - complex     # multi-step reasoning, architecture, hard debugging, analysis
+
+models:
+
+  # ------------------------------------------------------------------
+  #  Anthropic
+  # ------------------------------------------------------------------
+  - id: anthropic/claude-haiku-4-5
+    display_name: Claude Haiku 4.5
+    provider: anthropic
+    requires: anthropic_api_key
+    tiers: [simple, balanced]
+    input_per_1m: 1.00
+    output_per_1m: 5.00
+    price_checked: "2026-09-03"
+    price_source: Anthropic first-party API list price
+    context_window: 200000
+    max_output: 64000
+    quality: 0.78
+    typical_latency_ms: 700
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  - id: anthropic/claude-sonnet-5
+    display_name: Claude Sonnet 5
+    provider: anthropic
+    requires: anthropic_api_key
+    tiers: [balanced, complex]
+    input_per_1m: 2.00
+    output_per_1m: 10.00
+    price_checked: "2026-09-03"
+    price_source: Anthropic first-party API list price
+    context_window: 1000000
+    max_output: 128000
+    quality: 0.91
+    typical_latency_ms: 1800
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  - id: anthropic/claude-opus-5
+    display_name: Claude Opus 5
+    provider: anthropic
+    requires: anthropic_api_key
+    tiers: [complex]
+    input_per_1m: 5.00
+    output_per_1m: 25.00
+    price_checked: "2026-09-03"
+    price_source: Anthropic first-party API list price
+    context_window: 1000000
+    max_output: 128000
+    quality: 0.97
+    typical_latency_ms: 3200
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  # ------------------------------------------------------------------
+  #  OpenAI
+  # ------------------------------------------------------------------
+  - id: openai/gpt-4o-mini
+    display_name: GPT-4o mini
+    provider: openai
+    requires: openai_api_key
+    tiers: [simple, balanced]
+    input_per_1m: 0.15
+    output_per_1m: 0.60
+    price_checked: "2026-09-03"
+    price_source: developers.openai.com/api/docs/pricing
+    context_window: 128000
+    max_output: 16384
+    quality: 0.72
+    typical_latency_ms: 600
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  - id: openai/gpt-3.5-turbo
+    display_name: GPT-3.5 Turbo
+    provider: openai
+    requires: openai_api_key
+    tiers: [simple]
+    input_per_1m: 0.50
+    output_per_1m: 1.50
+    price_checked: "2026-09-03"
+    price_source: developers.openai.com/api/docs/pricing
+    context_window: 16385
+    max_output: 4096
+    quality: 0.60
+    typical_latency_ms: 500
+    supports_tools: true
+    supports_vision: false
+    supports_streaming: true
+
+  - id: openai/gpt-4o
+    display_name: GPT-4o
+    provider: openai
+    requires: openai_api_key
+    tiers: [balanced, complex]
+    # Previously listed here at 5.00/15.00, which is the older rate. Because
+    # this model is the savings baseline, that error inflated every reported
+    # saving by roughly 2x.
+    input_per_1m: 2.50
+    output_per_1m: 10.00
+    price_checked: "2026-09-03"
+    price_source: developers.openai.com/api/docs/pricing
+    context_window: 128000
+    max_output: 16384
+    quality: 0.89
+    typical_latency_ms: 2100
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  # ------------------------------------------------------------------
+  #  Google Gemini
+  #
+  #  gemini-2.0-flash and gemini-1.5-pro were listed here previously.
+  #  Both are retired: neither appears on the pricing page any more, and
+  #  gemini-1.5-pro returned "404 NOT_FOUND ... not supported for
+  #  generateContent" during a live failover test. A retired model in a
+  #  fallback chain is worse than no entry at all - it burns a retry
+  #  before failing over to something that actually works.
+  # ------------------------------------------------------------------
+  - id: gemini/gemini-2.5-flash
+    display_name: Gemini 2.5 Flash
+    provider: gemini
+    requires: gemini_api_key
+    tiers: [simple, balanced]
+    input_per_1m: 0.30
+    output_per_1m: 2.50
+    price_checked: "2026-09-03"
+    price_source: ai.google.dev/gemini-api/docs/pricing
+    context_window: 1000000
+    max_output: 65536
+    quality: 0.79
+    typical_latency_ms: 700
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  - id: gemini/gemini-2.5-pro
+    display_name: Gemini 2.5 Pro
+    provider: gemini
+    requires: gemini_api_key
+    tiers: [complex]
+    # Google tiers this by input length: 1.25/10.00 at <=200k tokens,
+    # 2.50/15.00 above it. The lower band is used here, so genuinely
+    # long-context requests will be under-estimated.
+    input_per_1m: 1.25
+    output_per_1m: 10.00
+    price_checked: "2026-09-03"
+    price_source: ai.google.dev/gemini-api/docs/pricing
+    context_window: 1000000
+    max_output: 65536
+    quality: 0.90
+    typical_latency_ms: 2400
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  # ------------------------------------------------------------------
+  #  Groq - fast, but no public per-token price for this model any more
+  # ------------------------------------------------------------------
+  - id: groq/llama-3.3-70b-versatile
+    display_name: Llama 3.3 70B (Groq)
+    provider: groq
+    requires: groq_api_key
+    tiers: [simple, balanced]
+    # Groq lists this model as enterprise / "Contact Sales" with no public
+    # per-token rate. The figures below are a retained estimate: treat every
+    # Groq cost and saving in the dashboard as indicative until you
+    # substitute your own contracted rate.
+    input_per_1m: 0.59
+    output_per_1m: 0.79
+    price_checked: unverified
+    price_source: "console.groq.com/docs/models - enterprise pricing, no public rate"
+    context_window: 128000
+    max_output: 32768
+    quality: 0.71
+    typical_latency_ms: 300
+    supports_tools: true
+    supports_vision: false
+    supports_streaming: true
+
+  # ------------------------------------------------------------------
+  #  Mistral
+  # ------------------------------------------------------------------
+  - id: mistral/mistral-large-latest
+    display_name: Mistral Large
+    provider: mistral
+    requires: mistral_api_key
+    tiers: [balanced, complex]
+    # Previously listed here at 2.00/6.00 - roughly 4x the published rate.
+    input_per_1m: 0.50
+    output_per_1m: 1.50
+    price_checked: "2026-09-03"
+    price_source: mistral.ai/pricing
+    context_window: 128000
+    max_output: 8192
+    quality: 0.81
+    typical_latency_ms: 1600
+    supports_tools: true
+    supports_vision: false
+    supports_streaming: true
+
+  # ------------------------------------------------------------------
+  #  Ollama - local, zero marginal cost. Enabled only when a non-default
+  #  OLLAMA_BASE_URL is configured, so it never fires accidentally.
+  # ------------------------------------------------------------------
+  - id: ollama/llama3.2
+    display_name: Llama 3.2 (local)
+    provider: ollama
+    requires: ollama_enabled
+    tiers: [simple]
+    input_per_1m: 0.0
+    output_per_1m: 0.0
+    price_checked: "2026-09-03"
+    price_source: local inference, no marginal token cost
+    context_window: 128000
+    max_output: 8192
+    quality: 0.55
+    typical_latency_ms: 1200
+    supports_tools: false
+    supports_vision: false
+    supports_streaming: true
+
+# ---------------------------------------------------------------------
+#  Routing policy
+# ---------------------------------------------------------------------
+policy:
+  # -- Difficulty scoring ------------------------------------------------
+  # The classifier is binary (simple/complex) because the labelled data is.
+  # A three-tier catalog needs a continuous signal, so the router blends
+  # four sources into one difficulty score in [0, 1] and cuts it at the
+  # thresholds below. This is what makes the middle tier real: a confident
+  # "complex" verdict on a short, single-constraint coding question lands
+  # on `balanced`, while the same verdict on a long multi-part analysis
+  # goes to `complex`.
+  #
+  # P(complex) is an ANCHOR, not a linear term. A well-fitted binary
+  # classifier on separable data pins its output near 0 or 1, so using it
+  # linearly would just reproduce the binary split. Instead it sets the
+  # floor - "simple" starts near zero, "complex" starts inside the
+  # balanced band - and the other three terms decide whether the score
+  # climbs into `complex`.
+  #
+  #   difficulty = probability_floor + w_probability * P(complex)
+  #              + w_category  * category_difficulty[category]
+  #              + w_length    * normalised_log_tokens
+  #              + w_reasoning * reasoning_marker_density
+  probability_floor: 0.08
+  difficulty_weights:
+    probability: 0.40
+    category: 0.28
+    length: 0.16
+    reasoning: 0.11
+
+  # Calibrated against the labelled set so all three tiers see real
+  # traffic: short code/comparison/creative work lands on `balanced`
+  # (mid-priced), while long or reasoning-dense prompts reach `complex`.
+  tier_thresholds:
+    balanced: 0.32    # below this -> simple
+    complex: 0.72     # at or above this -> complex
+
+  # Per-category prior for how much reasoning the task class usually needs.
+  category_difficulty:
+    conversational: 0.05
+    qa: 0.15
+    summarization: 0.40
+    creative: 0.45
+    comparison: 0.58
+    code: 0.62
+    analytical: 0.82
+    debug: 0.86
+
+  # Token count at which the length term saturates.
+  #
+  # NOTE: no prompt in the bundled training set exceeds ~13 words, so this
+  # term is motivated by design rather than confirmed by data. See
+  # docs/ROUTING.md -> Benchmark caveats.
+  length_saturation_tokens: 3000
+
+  # Below this calibrated probability the ML decision is not trusted on
+  # its own; the rule engine is consulted and disagreement escalates.
+  min_confidence: 0.62
+
+  # Prompts matching these patterns always get the complex tier
+  # regardless of how short or simple they look. Cheap insurance on the
+  # request classes where a wrong answer is expensive.
+  safety_escalation_patterns:
+    - "\\bcve-\\d{4}-\\d+"
+    - "\\b(sql\\s*injection|xss|csrf|rce|privilege escalation)\\b"
+    - "\\b(medical|diagnosis|dosage|prescription)\\b"
+    - "\\b(legal advice|contract clause|liability|litigation)\\b"
+    - "\\b(tax|gaap|ifrs|financial statement|audit)\\b"
+    - "\\b(production outage|data loss|corruption|security incident)\\b"
+
+  # Baseline used for savings maths: what every request would have cost
+  # had it gone to the frontier tier with no routing and no cache.
+  baseline_model: openai/gpt-4o
+
+  # Bandit reward weights - see app/ml/bandit.compute_reward.
+  reward:
+    w_quality: 1.0
+    w_cost: 0.5
+    w_latency: 0.2
+    reference_cost_usd: 0.02
+    reference_latency_ms: 2000

@@ -1,4 +1,19 @@
-# Phase 1 implementation
+"""Request-scoped middleware: correlation ids and legacy telemetry.
+
+The middleware mints the request id *before* calling the route handler, so
+the handler, the history database, the router-event ledger and the
+response header all share one correlation id. The original implementation
+generated it afterwards, which meant nothing downstream could reference
+the id the client was ultimately given.
+
+The legacy ``telemetry`` table is still written here. The richer
+``history`` table is written by the route handler, which knows the routing
+decision and the cache outcome; this keeps the older ``/v1/telemetry``
+endpoints and their tests working unchanged.
+"""
+
+from __future__ import annotations
+
 import time
 import uuid
 from datetime import datetime, timezone
@@ -7,23 +22,32 @@ from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app import telemetry
-from app.costs import estimate_cost  # see below
+from app.costs import estimate_cost
+
+REQUEST_ID_HEADER = "X-Request-ID"
 
 
 class TelemetryMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        # Only instrument LLM proxy requests
-        if not request.url.path.startswith("/v1/chat"):
-            return await call_next(request)
+    """Assign a request id, time the request, write the legacy record."""
 
-        request_id = str(uuid.uuid4())
+    async def dispatch(self, request: Request, call_next):
+        # Honour a caller-supplied id so a trace can span several services.
+        incoming = request.headers.get(REQUEST_ID_HEADER)
+        request_id = incoming if incoming and len(incoming) <= 128 else str(uuid.uuid4())
+        request.state.request_id = request_id
+
+        instrumented = request.url.path.startswith("/v1/chat")
         start = time.monotonic()
 
         response = await call_next(request)
 
         latency_ms = (time.monotonic() - start) * 1000
+        response.headers[REQUEST_ID_HEADER] = request_id
+        response.headers["X-Response-Time-Ms"] = f"{latency_ms:.1f}"
 
-        # Pull metadata set by route handler via request.state
+        if not instrumented:
+            return response
+
         state = request.state
         telemetry.write_record({
             "request_id": request_id,
@@ -35,7 +59,7 @@ class TelemetryMiddleware(BaseHTTPMiddleware):
             "prompt_tokens": getattr(state, "prompt_tokens", 0),
             "completion_tokens": getattr(state, "completion_tokens", 0),
             "estimated_cost_usd": estimate_cost(
-                getattr(state, "model_used", ""),
+                getattr(state, "model_used", "") or "",
                 getattr(state, "prompt_tokens", 0),
                 getattr(state, "completion_tokens", 0),
             ),

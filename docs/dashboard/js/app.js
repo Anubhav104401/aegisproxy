@@ -1,501 +1,610 @@
-/* ============================================
-   AEGISPROXY DASHBOARD – APP CONTROLLER
-   ============================================ */
+/* =====================================================================
+   AegisProxy Console — controller
+   =====================================================================
+   Owns navigation, shared state, the refresh loop, keyboard shortcuts,
+   the command palette and every action handler.
+   ===================================================================== */
 
-let _appData = null;
-let _currentPageId = 'overview';
+(() => {
+  const $ = (id) => document.getElementById(id);
 
-// ─── PAGE NAVIGATION ─────────────────────────────────────────
-function navigateTo(pageId) {
-  // Remove active from all nav items and pages
-  document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-  document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
-
-  // Set active
-  const navItem = document.querySelector(`.nav-item[data-page="${pageId}"]`);
-  if (navItem) navItem.classList.add('active');
-
-  const page = document.getElementById(`page-${pageId}`);
-  if (page) page.classList.add('active');
-
-  // Update header title
-  const titles = {
-    overview: 'Overview',
-    requests: 'Request Log',
-    cache: 'Cache Manager',
-    router: 'Smart Router',
-    telemetry: 'Telemetry',
-    settings: 'Settings',
+  const PAGES = {
+    overview: { title: 'Overview',            render: Pages.overview },
+    live:     { title: 'Live Traffic',        render: Pages.live },
+    history:  { title: 'Request History',     render: Pages.history },
+    router:   { title: 'Router Intelligence', render: Pages.router },
+    cache:    { title: 'Cache & Pointers',    render: Pages.cache },
+    costs:    { title: 'Cost & Budgets',      render: Pages.costs },
+    system:   { title: 'System Health',       render: Pages.system },
+    settings: { title: 'Settings',            render: Pages.settings },
   };
-  const headerTitle = document.getElementById('header-title');
-  if (headerTitle) headerTitle.textContent = titles[pageId] || pageId;
 
-  _currentPageId = pageId;
+  const state = {
+    page: 'overview',
+    range: '24h',
+    trafficMode: 'requests',
+    autoRefresh: true,
+    refreshSeconds: 10,
+    busy: false,
+    cache: {},
+    historyFilters: { size: 50, offset: 0, search: '', model: '', tier: '', category: '', status: '', cacheHit: '' },
+    pointerFilters: { offset: 0, state: 'active', search: '', sort: 'hit_count' },
+  };
 
-  // Close mobile sidebar
-  if (window.innerWidth <= 1024) {
-    const sidebar = document.getElementById('sidebar');
-    const overlay = document.getElementById('mobile-overlay');
-    sidebar.classList.remove('mobile-open');
-    overlay.classList.remove('active');
+  let refreshTimer = null;
+
+  /* ---------- preferences ---------- */
+
+  function loadPrefs() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('aegis.prefs') || '{}');
+      if (saved.theme) document.documentElement.setAttribute('data-theme', saved.theme);
+      if (saved.range) state.range = saved.range;
+      if (typeof saved.autoRefresh === 'boolean') state.autoRefresh = saved.autoRefresh;
+      if (saved.refreshSeconds) state.refreshSeconds = saved.refreshSeconds;
+    } catch { /* storage unavailable — defaults are fine */ }
   }
 
-  // Destroy old charts and reinit page
-  destroyAllCharts();
-
-  if (_appData) {
-    setTimeout(() => {
-      switch (pageId) {
-        case 'overview': initOverviewPage(_appData); break;
-        case 'requests': initRequestsPage(_appData); break;
-        case 'cache': initCachePage(_appData); break;
-        case 'router': initRouterPage(_appData); break;
-        case 'telemetry': initTelemetryPage(_appData); break;
-        case 'settings': initSettingsPage(); break;
-      }
-    }, 10);
+  function savePrefs() {
+    try {
+      localStorage.setItem('aegis.prefs', JSON.stringify({
+        theme: document.documentElement.getAttribute('data-theme'),
+        range: state.range,
+        autoRefresh: state.autoRefresh,
+        refreshSeconds: state.refreshSeconds,
+      }));
+    } catch { /* ignore */ }
   }
-}
 
-// ─── PAGE INITIALIZERS ───────────────────────────────────────
-function initOverviewPage(data) {
-  // Metric cards
-  _setCountUp('metric-total-requests', data.summary.total_requests, '', 0);
-  _setCountUp('metric-hit-rate', data.summary.cache_hit_rate, '%', 1);
-  _setCountUp('metric-avg-latency', data.summary.avg_latency_ms, 'ms', 0);
-  _setCountUp('metric-total-cost', data.summary.total_cost, '', 2, '$');
+  /* ---------- navigation ---------- */
 
-  animateCardsIn('.metric-card', 80);
+  function navigate(page, { silent = false } = {}) {
+    if (!PAGES[page]) page = 'overview';
+    state.page = page;
 
-  // Charts
-  initRequestsChart(data.dailyStats);
-  initModelsChart(data.requests);
+    document.querySelectorAll('.nav-item').forEach(el =>
+      el.classList.toggle('active', el.dataset.page === page));
+    document.querySelectorAll('.page').forEach(el =>
+      el.classList.toggle('active', el.id === `page-${page}`));
+    $('page-title').textContent = PAGES[page].title;
 
-  // Recent table
-  renderRecentRequestsTable(data.requests);
-}
+    if (location.hash !== `#${page}`) history.replaceState(null, '', `#${page}`);
+    closeSidebar();
+    if (!silent) render();
+  }
 
-function initRequestsPage(data) {
-  resetFilters();
-  renderRequestsTable(data.requests);
-}
+  /* ---------- render loop ---------- */
 
-function initCachePage(data) {
-  // Stats
-  _setText('cache-total-entries', data.cacheStats.total_entries.toLocaleString());
-  _setText('cache-memory', `${data.cacheStats.memory_used_mb} / ${data.cacheStats.memory_limit_mb} MB`);
-  _setText('cache-hit-rate', data.cacheStats.hit_rate + '%');
-  _setText('cache-avg-sim', (data.cacheStats.avg_similarity * 100).toFixed(0) + '%');
+  async function render() {
+    if (state.busy) return;
+    state.busy = true;
+    Charts.destroyAll();
+    try {
+      await PAGES[state.page].render(state);
+    } catch (err) {
+      console.error(err);
+      /* A 401 on a read means the gateway has an admin key configured and
+         this browser has not been given it. That is a setup step, not a
+         failure — ask for the key instead of rendering a broken page. */
+      if (err.status === 401) { promptForKey(); return; }
+      const host = document.querySelector(`#page-${state.page} .grid, #page-${state.page} .card-body`);
+      if (host) Pages.fail(host, err);
+      if (err.status === 0) UI.toast(err.message, 'err', 6000);
+    } finally {
+      state.busy = false;
+    }
+  }
 
-  animateCardsIn('.metric-card', 80);
-
-  // Similarity chart
-  initSimilarityChart(data.cacheEntries);
-
-  // Table
-  renderCacheTable(data.cacheEntries);
-}
-
-function initRouterPage(data) {
-  // Accuracy ring
-  const totalRequests = data.routerCategories.reduce((s, c) => s + c.requests, 0);
-  const weightedAcc = data.routerCategories.reduce((s, c) => s + c.accuracy * c.requests, 0) / totalRequests;
-  _drawAccuracyRing(weightedAcc);
-
-  _setText('router-total-requests', totalRequests.toLocaleString());
-  _setText('router-avg-accuracy', weightedAcc.toFixed(1) + '%');
-  _setText('router-categories', data.routerCategories.length.toString());
-
-  // Models chart for router
-  const routerModelCounts = {};
-  data.routerCategories.forEach(c => {
-    routerModelCounts[c.model_assigned] = (routerModelCounts[c.model_assigned] || 0) + c.requests;
-  });
-
-  const rCtx = document.getElementById('router-models-chart');
-  if (rCtx) {
-    const labels = Object.keys(routerModelCounts);
-    const vals = Object.values(routerModelCounts);
-    _charts.routerModels = new Chart(rCtx, {
-      type: 'doughnut',
-      data: {
-        labels,
-        datasets: [{ data: vals, backgroundColor: PALETTE.slice(0, labels.length), borderWidth: 0, hoverOffset: 6 }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        cutout: '68%',
-        plugins: { legend: { position: 'bottom', labels: { padding: 12 } } },
-      }
+  function promptForKey() {
+    UI.modal('Admin key required',
+      `<p class="muted" style="margin-top:0">This gateway has <span class="mono">ADMIN_API_KEY</span>
+        set, so request history and analytics require it. The key is stored in this
+        browser only and sent as <span class="mono">X-API-Key</span>.</p>
+       <div class="field" style="margin-top:14px">
+         <label for="auth-key">Admin API key</label>
+         <input id="auth-key" type="password" placeholder="…" autocomplete="off">
+       </div>`,
+      `<button class="btn primary" data-action="save-key">Unlock console</button>`);
+    setTimeout(() => document.getElementById('auth-key')?.focus(), 50);
+    document.getElementById('auth-key')?.addEventListener('keydown', e => {
+      if (e.key === 'Enter') ACTIONS['save-key']();
     });
   }
 
-  renderRouterTable(data.routerCategories);
-}
+  function scheduleRefresh() {
+    if (refreshTimer) clearInterval(refreshTimer);
+    $('btn-auto').classList.toggle('on', state.autoRefresh);
+    if (!state.autoRefresh) return;
+    refreshTimer = setInterval(() => {
+      if (document.hidden) return;               // don't poll a background tab
+      if ($('modal').classList.contains('open')) return;
+      render();
+      refreshHealth();
+    }, state.refreshSeconds * 1000);
+  }
 
-function initTelemetryPage(data) {
-  initCostChart(data.dailyStats);
-  initLatencyChart(data.dailyStats);
-  initHitRateChart(data.dailyStats);
-}
+  /* ---------- health strip ---------- */
 
-function initSettingsPage() {
-  // Populate settings with defaults
-  const fields = {
-    'setting-api-url': 'http://localhost:8000',
-    'setting-cache-ttl': '3600',
-    'setting-similarity': '0.92',
-    'setting-max-tokens': '4096',
+  async function refreshHealth() {
+    try {
+      const health = await API.systemHealth();
+      const dot = $('health-dot');
+      const ok = health.status === 'healthy';
+      dot.className = 'health-dot ' + (ok ? 'ok' : 'warn');
+      $('health-text').textContent = ok ? 'All systems healthy' : 'Degraded';
+
+      const parts = [];
+      if (health.components?.router?.ml_ready) parts.push('ML router active');
+      else parts.push('rule fallback');
+      if (health.open_circuits?.length) parts.push(`${health.open_circuits.length} circuit open`);
+      if (!health.components?.redis?.ok) parts.push('Redis unreachable');
+      $('health-detail').textContent = parts.join(' · ');
+    } catch (err) {
+      const locked = err.status === 401;
+      $('health-dot').className = 'health-dot ' + (locked ? 'warn' : 'bad');
+      $('health-text').textContent = locked ? 'Locked — key required' : 'Gateway unreachable';
+      $('health-detail').textContent = locked ? 'Set your admin key in Settings' : API.baseUrl();
+    }
+  }
+
+  /* ---------- actions ---------- */
+
+  const ACTIONS = {
+    'toggle-sidebar': () => {
+      $('sidebar').classList.toggle('open');
+      $('scrim').classList.toggle('open');
+    },
+    'close-sidebar': closeSidebar,
+    'refresh': () => { render(); refreshHealth(); UI.toast('Refreshed', 'ok', 1500); },
+    'toggle-auto': () => {
+      state.autoRefresh = !state.autoRefresh;
+      savePrefs(); scheduleRefresh();
+      UI.toast(state.autoRefresh ? `Auto-refresh every ${state.refreshSeconds}s` : 'Auto-refresh off', 'info', 2000);
+    },
+    'toggle-theme': () => {
+      const root = document.documentElement;
+      const current = root.getAttribute('data-theme');
+      const next = current === 'dark' ? 'light' : current === 'light' ? 'dark'
+        : (matchMedia('(prefers-color-scheme: dark)').matches ? 'light' : 'dark');
+      root.setAttribute('data-theme', next);
+      savePrefs();
+      render();
+    },
+    'palette': openPalette,
+    'close-modal': UI.closeModal,
+
+    'explain': async () => {
+      const prompt = $('explain-input').value.trim();
+      if (!prompt) { UI.toast('Enter a prompt first', 'warn'); return; }
+      $('explain-out').innerHTML = '<div class="skel" style="height:120px"></div>';
+      try {
+        Pages.renderExplain(await API.explain(prompt));
+      } catch (err) {
+        $('explain-out').innerHTML = UI.empty('Could not route', err.message, 'alert');
+      }
+    },
+
+    'reload-router': guarded(async () => {
+      await API.reloadRouter();
+      UI.toast('Router reloaded from disk', 'ok');
+      render();
+    }),
+
+    'train-router': guarded(async () => {
+      UI.toast('Training started — this takes a minute or two…', 'info', 8000);
+      const result = await API.trainRouter();
+      const acc = result.metrics?.tier?.val_accuracy;
+      UI.toast(`Training complete — test accuracy ${UI.pct(acc)}`, 'ok', 7000);
+      render();
+    }),
+
+    'sweep-cache': guarded(async () => {
+      const r = await API.sweepCache();
+      UI.toast(`Swept ${r.pointers_removed} expired pointers, ${r.vectors_removed} vectors`, 'ok');
+      render();
+    }),
+
+    'persist-index': guarded(async () => {
+      await API.persistIndex();
+      UI.toast('Vector index written to disk', 'ok');
+    }),
+
+    'flush-cache': () => {
+      UI.modal('Flush the entire cache?',
+        `<p class="muted">This permanently deletes every cached response, every vector and every pointer.
+         Requests will go upstream until the cache refills. This cannot be undone.</p>`,
+        `<button class="btn" data-action="close-modal">Cancel</button>
+         <button class="btn danger" data-action="flush-confirm">Flush everything</button>`);
+    },
+
+    'flush-confirm': guarded(async () => {
+      const r = await API.flushCache();
+      UI.closeModal();
+      UI.toast(`Flushed ${r.vectors_cleared} vectors and ${r.redis_keys_cleared} keys`, 'ok');
+      render();
+    }),
+
+    'reset-breakers': guarded(async () => {
+      await API.resetBreakers();
+      UI.toast('Circuit breakers reset', 'ok');
+      render();
+    }),
+
+    'export-csv': () => {
+      const f = state.historyFilters;
+      window.open(API.csvUrl({ limit: 5000, ...(f.search ? { search: f.search } : {}) }), '_blank');
+    },
+
+    'clear-filters': () => {
+      Object.assign(state.historyFilters, {
+        offset: 0, search: '', model: '', tier: '', category: '', status: '', cacheHit: '',
+      });
+      ['h-search', 'h-model', 'h-tier', 'h-category', 'h-cache', 'h-status']
+        .forEach(id => { const el = $(id); if (el) el.value = ''; });
+      render();
+    },
+
+    'new-tenant': () => {
+      UI.modal('Create tenant',
+        `<div class="field" style="margin-bottom:12px"><label>Tenant id</label>
+           <input id="t-id" type="text" placeholder="acme-prod"></div>
+         <div class="field" style="margin-bottom:12px"><label>Display name</label>
+           <input id="t-name" type="text" placeholder="Acme Production"></div>
+         <div class="grid g-3">
+           <div class="field"><label>Daily budget (USD)</label><input id="t-daily" type="number" step="0.01" value="0">
+             <div class="hint">0 = unlimited</div></div>
+           <div class="field"><label>Monthly budget (USD)</label><input id="t-monthly" type="number" step="0.01" value="0"></div>
+           <div class="field"><label>Requests / minute</label><input id="t-rpm" type="number" value="0"></div>
+         </div>`,
+        `<button class="btn" data-action="close-modal">Cancel</button>
+         <button class="btn primary" data-action="create-tenant">Create &amp; issue key</button>`);
+    },
+
+    'create-tenant': guarded(async () => {
+      const body = {
+        tenant_id: $('t-id').value.trim(),
+        name: $('t-name').value.trim() || $('t-id').value.trim(),
+        daily_budget_usd: Number($('t-daily').value) || 0,
+        monthly_budget_usd: Number($('t-monthly').value) || 0,
+        rpm_limit: Number($('t-rpm').value) || 0,
+        issue_key: true,
+      };
+      if (!body.tenant_id) { UI.toast('Tenant id is required', 'warn'); return; }
+      const result = await API.createTenant(body);
+      UI.modal('Tenant created',
+        `<p class="muted">Copy this key now — only its hash is stored, so it cannot be shown again.</p>
+         <pre class="json" style="user-select:all">${UI.esc(result.api_key)}</pre>`,
+        `<button class="btn primary" data-action="close-modal">Done</button>`);
+      render();
+    }),
+
+    'save-config': guarded(async () => {
+      const updates = {};
+      document.querySelectorAll('[data-cfg]').forEach(el => {
+        updates[el.dataset.cfg] = el.type === 'checkbox' ? el.checked : Number(el.value);
+      });
+      const result = await API.updateConfig(updates);
+      const rejected = Object.keys(result.rejected || {});
+      UI.toast(
+        `Applied ${Object.keys(result.applied).length} settings` +
+        (rejected.length ? ` · rejected: ${rejected.join(', ')}` : ''),
+        rejected.length ? 'warn' : 'ok');
+
+      const keyField = $('pref-key');
+      if (keyField && keyField.value && !keyField.value.startsWith('••')) {
+        API.setAdminKey(keyField.value.trim());
+        UI.toast('Admin key saved to this browser', 'ok');
+      }
+      const interval = $('pref-interval');
+      if (interval) { state.refreshSeconds = Number(interval.value); }
+      const auto = $('pref-auto');
+      if (auto) { state.autoRefresh = auto.checked; }
+      savePrefs(); scheduleRefresh();
+    }),
+
+    'reload-config': () => render(),
+
+    'save-key': async () => {
+      const value = $('auth-key')?.value.trim();
+      if (!value) { UI.toast('Enter a key', 'warn'); return; }
+      API.setAdminKey(value);
+      try {
+        await API.overview('1h');       // cheapest call that exercises the gate
+      } catch (err) {
+        API.setAdminKey('');
+        UI.toast(err.status === 401 ? 'That key was rejected' : err.message, 'err', 5000);
+        return;
+      }
+      UI.closeModal();
+      UI.toast('Console unlocked', 'ok');
+      render();
+      refreshHealth();
+    },
   };
-  Object.entries(fields).forEach(([id, val]) => {
-    const el = document.getElementById(id);
-    if (el && !el.value) el.value = val;
-  });
-}
 
-// ─── BUTTON ACTIONS ──────────────────────────────────────────
-function handleClearCache() {
-  showModal('confirm-modal');
-  const confirmBtn = document.getElementById('confirm-action');
-  if (confirmBtn) {
-    confirmBtn.onclick = () => {
-      hideModal('confirm-modal');
-      showToast('Cache cleared successfully', 'success');
+  /* Wraps a mutating action so a 401 explains itself instead of failing silently. */
+  function guarded(fn) {
+    return async () => {
+      try {
+        await fn();
+      } catch (err) {
+        if (err.status === 401) {
+          UI.toast('Admin credentials required — set your key in Settings.', 'err', 6000);
+        } else {
+          UI.toast(err.message || 'Action failed', 'err', 5000);
+        }
+      }
     };
   }
-}
 
-function handleSimulateRequest() {
-  const btn = document.getElementById('simulate-btn');
-  if (!btn) return;
-
-  setButtonLoading(btn, 'Simulating...');
-
-  setTimeout(() => {
-    setButtonSuccess(btn, 'Request Sent');
-
-    // Add a fake request
-    if (_appData) {
-      const newReq = {
-        id: 'req_' + Math.random().toString(36).slice(2, 10),
-        timestamp: new Date().toISOString(),
-        model: ['gpt-4o', 'claude-3.5-sonnet', 'gemini-1.5-pro'][Math.floor(Math.random() * 3)],
-        endpoint: '/v1/chat/completions',
-        tokens_in: 500 + Math.floor(Math.random() * 1500),
-        tokens_out: 100 + Math.floor(Math.random() * 500),
-        latency_ms: 200 + Math.floor(Math.random() * 2000),
-        cost: +(0.001 + Math.random() * 0.06).toFixed(4),
-        cache_status: Math.random() > 0.5 ? 'HIT' : 'MISS',
-        similarity_score: Math.random() > 0.5 ? +(0.88 + Math.random() * 0.12).toFixed(2) : null,
-        status: 200,
-      };
-      _appData.requests.unshift(newReq);
-      showToast(`Simulated ${newReq.model} request (${newReq.cache_status})`, 'info');
-    }
-
-    setTimeout(() => resetButton(btn, 'Simulate Request'), 1500);
-  }, 1200);
-}
-
-function handleExportCSV() {
-  if (!_appData) return;
-  const filtered = getFilteredRequests(_appData.requests);
-  const headers = ['ID', 'Timestamp', 'Model', 'Endpoint', 'Tokens In', 'Tokens Out', 'Latency (ms)', 'Cost', 'Cache Status', 'Similarity'];
-  const rows = filtered.map(r => [
-    r.id, r.timestamp, r.model, r.endpoint,
-    r.tokens_in, r.tokens_out, r.latency_ms,
-    r.cost, r.cache_status, r.similarity_score || ''
-  ]);
-
-  const csv = [headers, ...rows].map(row => row.join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `aegisproxy-requests-${new Date().toISOString().split('T')[0]}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-
-  showToast(`Exported ${filtered.length} requests to CSV`, 'success');
-}
-
-function handleSaveSettings() {
-  const btn = document.getElementById('btn-save-settings');
-  if (!btn) return;
-
-  setButtonLoading(btn, 'Saving...');
-  setTimeout(() => {
-    setButtonSuccess(btn, 'Saved');
-    showToast('Settings saved successfully', 'success');
-    setTimeout(() => resetButton(btn, 'Save Settings'), 1500);
-  }, 800);
-}
-
-function handleResetSettings() {
-  document.getElementById('setting-api-url').value = 'http://localhost:8000';
-  document.getElementById('setting-cache-ttl').value = '3600';
-  document.getElementById('setting-similarity').value = '0.92';
-  document.getElementById('setting-max-tokens').value = '4096';
-  showToast('Settings reset to defaults', 'info');
-}
-
-function handleTimeRange(range) {
-  document.querySelectorAll('.time-range-btn').forEach(b => b.classList.remove('active'));
-  const btn = document.querySelector(`.time-range-btn[data-range="${range}"]`);
-  if (btn) btn.classList.add('active');
-  showToast(`Time range set to ${range}`, 'info', 1500);
-}
-
-// ─── API NORMALIZATION ───────────────────────────────────────
-// API: http://localhost:8000/health, /v1/telemetry, /v1/telemetry/summary, /v1/cache/stats
-function _normalizeApiRecord(r) {
-  return {
-    id: r.request_id, request_id: r.request_id, timestamp: r.timestamp,
-    model: r.model_used || r.model_requested, model_used: r.model_used,
-    endpoint: '/v1/chat/completions',
-    tokens_in: r.prompt_tokens || 0, tokens_out: r.completion_tokens || 0,
-    latency_ms: r.latency_ms || 0, cost: r.estimated_cost_usd || 0,
-    cache_status: r.cache_hit ? 'HIT' : 'MISS', cache_hit: !!r.cache_hit,
-    similarity_score: r.similarity_score, compressed: r.compressed || false,
-    compression_ratio: r.compression_ratio || 1.0, status: 200,
-  };
-}
-function _normalizeApiSummary(s) {
-  return {
-    total_requests: s.total_requests || 0,
-    cache_hit_rate: s.cache_hit_rate != null ? +(s.cache_hit_rate * 100).toFixed(1) : 0,
-    avg_latency_ms: s.avg_latency_ms || 0,
-    total_cost: s.total_cost_usd || 0,
-    cache_hits: s.cache_hits || 0,
-    total_tokens: 0, requests_today: 0, cost_today: 0,
-  };
-}
-function normalizeRequest(r) {
-  return {
-    id: r.request_id,
-    timestamp: r.timestamp,
-    model: r.model_used,
-    cacheHit: r.cache_hit,
-    latency: r.latency_ms,
-    cost: r.estimated_cost_usd,
-    tokens: (r.prompt_tokens || 0) + (r.completion_tokens || 0),
-    tier: (r.prompt_tokens || 0) > 100 ? 'complex' : 'simple',
-    similarity: r.similarity_score || 0,
-    compressed: !!r.compressed
-  };
-}
-
-// ─── DATA LOADING ────────────────────────────────────────────
-async function loadData() {
-  let connected = false;
-
-  try {
-    connected = await checkAPIConnection();
-  } catch {
-    connected = false;
+  function closeSidebar() {
+    $('sidebar').classList.remove('open');
+    $('scrim').classList.remove('open');
   }
 
-  updateConnectionStatus(connected);
+  /* ---------- command palette ---------- */
 
-  if (connected) {
-    try {
-      const base = getApiBaseUrl();
-      const [summaryRes, requestsRes, cacheRes] = await Promise.all([
-        fetch(`${base}/v1/telemetry/summary`),
-        fetch(`${base}/v1/telemetry?limit=50`),
-        fetch(`${base}/v1/cache/stats`),
-      ]);
-      const summary = await summaryRes.json();
-      const requests = await requestsRes.json();
-      const cacheData = await cacheRes.json();
+  const COMMANDS = [
+    ...Object.entries(PAGES).map(([id, p]) => ({ label: p.title, group: 'Go to', run: () => navigate(id) })),
+    { label: 'Refresh now',           group: 'Action', run: ACTIONS.refresh },
+    { label: 'Toggle auto-refresh',   group: 'Action', run: ACTIONS['toggle-auto'] },
+    { label: 'Toggle theme',          group: 'Action', run: ACTIONS['toggle-theme'] },
+    { label: 'Retrain router model',  group: 'Action', run: ACTIONS['train-router'] },
+    { label: 'Reload router model',   group: 'Action', run: ACTIONS['reload-router'] },
+    { label: 'Sweep expired cache',   group: 'Action', run: ACTIONS['sweep-cache'] },
+    { label: 'Persist vector index',  group: 'Action', run: ACTIONS['persist-index'] },
+    { label: 'Reset circuit breakers',group: 'Action', run: ACTIONS['reset-breakers'] },
+    { label: 'Export history as CSV', group: 'Action', run: ACTIONS['export-csv'] },
+    ...['1h', '24h', '7d', '30d', 'all'].map(r => ({
+      label: `Range: ${r}`, group: 'Range', run: () => setRange(r),
+    })),
+  ];
 
-      _appData = {
-        summary: _normalizeApiSummary(summary),
-        requests: (requests.records || []).map(r => { r._normalized = normalizeRequest(r); return _normalizeApiRecord(r); }),
-        cacheStats: Object.assign({}, MOCK_CACHE_STATS, cacheData),
-        cacheEntries: MOCK_CACHE_ENTRIES,
-        dailyStats: MOCK_DAILY_STATS,
-        routerCategories: MOCK_ROUTER_CATEGORIES,
-      };
-    } catch {
-      // Fall back gracefully
-      _useMockData();
-    }
-  } else {
-    _useMockData();
-  }
-}
+  let paletteIndex = 0;
+  let paletteMatches = COMMANDS;
 
-function _useMockData() {
-  _appData = {
-    summary: MOCK_SUMMARY,
-    requests: MOCK_REQUESTS,
-    cacheStats: MOCK_CACHE_STATS,
-    cacheEntries: MOCK_CACHE_ENTRIES,
-    dailyStats: MOCK_DAILY_STATS,
-    routerCategories: MOCK_ROUTER_CATEGORIES,
-  };
-}
-
-// ─── HELPERS ─────────────────────────────────────────────────
-function _setCountUp(id, value, suffix, decimals, prefix) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  if (prefix) {
-    // For cost – animate the number then prepend prefix
-    const span = el;
-    animateCountUp({
-      set textContent(v) { span.textContent = prefix + v; }
-    }, value, suffix, decimals);
-    return;
-  }
-  animateCountUp(el, value, suffix, decimals);
-}
-
-function _setText(id, text) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = text;
-}
-
-function _drawAccuracyRing(pct) {
-  const circle = document.getElementById('accuracy-ring-fill');
-  const label = document.getElementById('accuracy-ring-label');
-  if (!circle) return;
-
-  const radius = 54;
-  const circumference = 2 * Math.PI * radius;
-  circle.style.strokeDasharray = circumference;
-  // Animate from empty to value
-  circle.style.strokeDashoffset = circumference;
-  requestAnimationFrame(() => {
-    circle.style.strokeDashoffset = circumference - (pct / 100) * circumference;
-  });
-
-  if (label) label.textContent = pct.toFixed(1) + '%';
-}
-
-// ─── LIVE REFRESH ────────────────────────────────────────────
-let _liveRefreshEnabled = false;
-let _liveRefreshInterval = null;
-const REFRESH_INTERVAL_MS = 10000; // 10 seconds
-
-function toggleLiveRefresh() {
-  _liveRefreshEnabled = !_liveRefreshEnabled;
-  const btn = document.getElementById('live-refresh-btn');
-  if (btn) {
-    btn.classList.toggle('active', _liveRefreshEnabled);
+  function openPalette() {
+    $('palette').classList.add('open');
+    const input = $('palette-input');
+    input.value = '';
+    renderPalette('');
+    input.focus();
   }
 
-  if (_liveRefreshEnabled) {
-    showToast('Live refresh enabled (10s)', 'success', 2000);
-    _liveRefreshInterval = setInterval(async () => {
-      await loadData();
-      if (_appData && _currentPageId) {
-        navigateTo(_currentPageId);
+  function closePalette() { $('palette').classList.remove('open'); }
+
+  function renderPalette(query) {
+    const q = query.toLowerCase().trim();
+    paletteMatches = q
+      ? COMMANDS.filter(c => c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q))
+      : COMMANDS;
+    paletteIndex = 0;
+    $('palette-list').innerHTML = paletteMatches.length
+      ? paletteMatches.map((c, i) =>
+          `<button class="palette-item ${i === 0 ? 'sel' : ''}" data-i="${i}">
+             <span>${UI.esc(c.label)}</span><span class="grp">${UI.esc(c.group)}</span></button>`).join('')
+      : `<div class="empty" style="padding:22px"><strong>No matches</strong></div>`;
+    $('palette-list').querySelectorAll('.palette-item').forEach(el =>
+      el.addEventListener('click', () => { closePalette(); paletteMatches[Number(el.dataset.i)].run(); }));
+  }
+
+  function movePalette(delta) {
+    if (!paletteMatches.length) return;
+    paletteIndex = (paletteIndex + delta + paletteMatches.length) % paletteMatches.length;
+    $('palette-list').querySelectorAll('.palette-item').forEach((el, i) =>
+      el.classList.toggle('sel', i === paletteIndex));
+    $('palette-list').children[paletteIndex]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /* ---------- range ---------- */
+
+  function setRange(range) {
+    state.range = range;
+    document.querySelectorAll('#range-seg button').forEach(b =>
+      b.classList.toggle('active', b.dataset.range === range));
+    savePrefs();
+    render();
+  }
+
+  /* ---------- wiring ---------- */
+
+  function bind() {
+    /* Delegated clicks: nav, actions, page links, row buttons. */
+    document.addEventListener('click', (event) => {
+      const nav = event.target.closest('[data-page]');
+      if (nav) { navigate(nav.dataset.page); return; }
+
+      const link = event.target.closest('[data-page-link]');
+      if (link) { navigate(link.dataset.pageLink); return; }
+
+      const action = event.target.closest('[data-action]');
+      if (action && ACTIONS[action.dataset.action]) {
+        ACTIONS[action.dataset.action]();
+        return;
       }
-    }, REFRESH_INTERVAL_MS);
-  } else {
-    showToast('Live refresh disabled', 'info', 2000);
-    if (_liveRefreshInterval) {
-      clearInterval(_liveRefreshInterval);
-      _liveRefreshInterval = null;
+
+      const sample = event.target.closest('[data-sample]');
+      if (sample) {
+        $('explain-input').value = sample.dataset.sample;
+        ACTIONS.explain();
+        return;
+      }
+
+      const evict = event.target.closest('[data-invalidate]');
+      if (evict) {
+        guarded(async () => {
+          await API.invalidate(evict.dataset.invalidate);
+          UI.toast('Cache entry evicted', 'ok');
+          Pages.pointers(state);
+        })();
+        return;
+      }
+
+      const delTenant = event.target.closest('[data-del-tenant]');
+      if (delTenant) {
+        guarded(async () => {
+          await API.deleteTenant(delTenant.dataset.delTenant);
+          UI.toast('Tenant deleted', 'ok');
+          render();
+        })();
+        return;
+      }
+
+      const feedback = event.target.closest('[data-feedback]');
+      if (feedback) {
+        guarded(async () => {
+          await API.feedback({
+            request_id: feedback.dataset.req,
+            score: Number(feedback.dataset.feedback),
+          });
+          UI.closeModal();
+          UI.toast('Thanks — the router learns from that', 'ok');
+        })();
+        return;
+      }
+
+      const mode = event.target.closest('#traffic-mode [data-mode]');
+      if (mode) {
+        state.trafficMode = mode.dataset.mode;
+        document.querySelectorAll('#traffic-mode button').forEach(b =>
+          b.classList.toggle('active', b === mode));
+        if (state.cache.series) Charts.traffic('ch-traffic', state.cache.series, state.trafficMode);
+        return;
+      }
+
+      const range = event.target.closest('#range-seg [data-range]');
+      if (range) setRange(range.dataset.range);
+
+      if (event.target.id === 'modal' || event.target.id === 'palette') {
+        UI.closeModal(); closePalette();
+      }
+    });
+
+    /* History filters. */
+    const debounce = (fn, wait = 320) => {
+      let timer;
+      return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), wait); };
+    };
+    const applyHistory = () => { state.historyFilters.offset = 0; render(); };
+
+    $('h-search')?.addEventListener('input', debounce(e => {
+      state.historyFilters.search = e.target.value; applyHistory();
+    }));
+    [['h-model', 'model'], ['h-tier', 'tier'], ['h-category', 'category'],
+     ['h-status', 'status'], ['h-cache', 'cacheHit']].forEach(([id, key]) => {
+      $(id)?.addEventListener('change', e => { state.historyFilters[key] = e.target.value; applyHistory(); });
+    });
+    $('h-size')?.addEventListener('change', e => {
+      state.historyFilters.size = Number(e.target.value); applyHistory();
+    });
+    $('h-prev')?.addEventListener('click', () => {
+      state.historyFilters.offset = Math.max(0, state.historyFilters.offset - state.historyFilters.size);
+      render();
+    });
+    $('h-next')?.addEventListener('click', () => {
+      state.historyFilters.offset += state.historyFilters.size;
+      render();
+    });
+
+    /* Pointer filters. */
+    $('p-search')?.addEventListener('input', debounce(e => {
+      state.pointerFilters.search = e.target.value;
+      state.pointerFilters.offset = 0;
+      Pages.pointers(state);
+    }));
+    ['p-state', 'p-sort'].forEach(id => {
+      $(id)?.addEventListener('change', e => {
+        state.pointerFilters[id === 'p-state' ? 'state' : 'sort'] = e.target.value;
+        state.pointerFilters.offset = 0;
+        Pages.pointers(state);
+      });
+    });
+    $('p-prev')?.addEventListener('click', () => {
+      state.pointerFilters.offset = Math.max(0, state.pointerFilters.offset - 50);
+      Pages.pointers(state);
+    });
+    $('p-next')?.addEventListener('click', () => {
+      state.pointerFilters.offset += 50;
+      Pages.pointers(state);
+    });
+
+    /* Palette input. */
+    $('palette-input')?.addEventListener('input', e => renderPalette(e.target.value));
+    $('palette-input')?.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); movePalette(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); movePalette(-1); }
+      else if (e.key === 'Enter') {
+        e.preventDefault();
+        const cmd = paletteMatches[paletteIndex];
+        closePalette();
+        cmd?.run();
+      }
+    });
+
+    /* Keyboard shortcuts. */
+    document.addEventListener('keydown', (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault(); openPalette(); return;
+      }
+      if (e.key === 'Escape') { closePalette(); UI.closeModal(); closeSidebar(); return; }
+      if (typing) return;
+
+      if (e.key === 'r') { ACTIONS.refresh(); }
+      else if (e.key === 't') { ACTIONS['toggle-theme'](); }
+      else if (e.key === 'a') { ACTIONS['toggle-auto'](); }
+      else if (e.key === '/') { e.preventDefault(); openPalette(); }
+      else if (e.key >= '1' && e.key <= '8') {
+        navigate(Object.keys(PAGES)[Number(e.key) - 1]);
+      }
+    });
+
+    /* Re-render on tab focus so a backgrounded console is never stale. */
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.autoRefresh) { render(); refreshHealth(); }
+    });
+
+    window.addEventListener('hashchange', () =>
+      navigate(location.hash.slice(1) || 'overview'));
+
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      if (!document.documentElement.getAttribute('data-theme')) render();
+    });
+  }
+
+  /* ---------- boot ---------- */
+
+  async function boot() {
+    loadPrefs();
+    bind();
+    setRange(state.range);
+
+    try {
+      const health = await API.health();
+      $('brand-version').textContent = 'v' + (health.version || '—');
+    } catch (err) {
+      $('boot').innerHTML = `
+        <div class="boot-mark" style="animation:none;background:var(--danger)"></div>
+        <div style="text-align:center;max-width:420px">
+          <strong style="display:block;margin-bottom:6px">Cannot reach AegisProxy</strong>
+          <div class="muted" style="font-size:13px">${UI.esc(err.message)}</div>
+          <div class="dim" style="font-size:12px;margin-top:10px">
+            Expected at <span class="mono">${UI.esc(API.baseUrl())}</span>.
+            Start it with <span class="mono">docker compose up</span>.
+          </div>
+          <button class="btn primary" style="margin-top:16px" onclick="location.reload()">Retry</button>
+        </div>`;
+      return;
     }
-  }
-}
 
-// ─── DYNAMIC API BASE URL ────────────────────────────────────
-function getApiBaseUrl() {
-  // When served by FastAPI at /dashboard, use relative URLs
-  // When opened standalone, default to localhost:8000
-  if (window.location.pathname.startsWith('/dashboard')) {
-    return window.location.origin;
-  }
-  return 'http://localhost:8000';
-}
+    navigate(location.hash.slice(1) || 'overview', { silent: true });
+    await render();
+    await refreshHealth();
+    scheduleRefresh();
 
-// ─── EVENT DELEGATION ────────────────────────────────────────
-function _bindEvents() {
-  // Nav clicks
-  document.querySelectorAll('.nav-item[data-page]').forEach(item => {
-    item.addEventListener('click', () => navigateTo(item.dataset.page));
-  });
-
-  // Sidebar toggle
-  document.querySelectorAll('[data-action="toggle-sidebar"]').forEach(btn => {
-    btn.addEventListener('click', toggleSidebar);
-  });
-
-  // Time range
-  document.querySelectorAll('.time-range-btn[data-range]').forEach(btn => {
-    btn.addEventListener('click', () => handleTimeRange(btn.dataset.range));
-  });
-
-  // Buttons by data-action
-  document.addEventListener('click', e => {
-    const actionEl = e.target.closest('[data-action]');
-    if (!actionEl) return;
-    const action = actionEl.dataset.action;
-
-    switch (action) {
-      case 'simulate': handleSimulateRequest(); break;
-      case 'export-csv': handleExportCSV(); break;
-      case 'clear-cache': handleClearCache(); break;
-      case 'save-settings': handleSaveSettings(); break;
-      case 'reset-settings': handleResetSettings(); break;
-      case 'toggle-live-refresh': toggleLiveRefresh(); break;
-      case 'close-modal': hideModal(actionEl.closest('.modal-overlay')?.id); break;
-      case 'cancel-modal': hideModal(actionEl.closest('.modal-overlay')?.id); break;
-    }
-  });
-
-  // Filter inputs
-  const filterSearch = document.getElementById('req-search');
-  const filterModel = document.getElementById('filter-model');
-  const filterStatus = document.getElementById('filter-status');
-
-  if (filterSearch) {
-    filterSearch.addEventListener('input', e => {
-      _searchTerm = e.target.value;
-      _currentPage = 1;
-      renderRequestsTable(_appData.requests);
-    });
-  }
-  if (filterModel) {
-    filterModel.addEventListener('change', e => {
-      _filterModel = e.target.value;
-      _currentPage = 1;
-      renderRequestsTable(_appData.requests);
-    });
-  }
-  if (filterStatus) {
-    filterStatus.addEventListener('change', e => {
-      _filterStatus = e.target.value;
-      _currentPage = 1;
-      renderRequestsTable(_appData.requests);
-    });
+    setTimeout(() => $('boot').classList.add('done'), 250);
   }
 
-  // Pagination
-  const prevBtn = document.getElementById('prev-page');
-  const nextBtn = document.getElementById('next-page');
-  if (prevBtn) prevBtn.addEventListener('click', () => prevPage(_appData.requests));
-  if (nextBtn) nextBtn.addEventListener('click', () => nextPage(_appData.requests));
-}
-
-// ─── BOOT / INIT ─────────────────────────────────────────────
-async function init() {
-  initSidebar();
-  _bindEvents();
-
-  await loadData();
-
-  navigateTo('overview');
-
-  // Hide boot after a brief delay for smooth transition
-  setTimeout(hideBoot, 400);
-}
-
-// Start
-document.addEventListener('DOMContentLoaded', init);
-
+  document.addEventListener('DOMContentLoaded', boot);
+})();

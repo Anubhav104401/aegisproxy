@@ -25,19 +25,16 @@
 git clone https://github.com/Anubhav104401/aegisproxy.git
 cd aegisproxy
 
-# 2. Set up Python environment
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-
-# 3. Verify everything works
-PYTHONPATH=. pytest tests/ -v   # should be 149/149
-
-# 4. Configure environment
+# 2. Configure environment
 cp .env.example .env
-# Add your OPENAI_API_KEY
+# Add at least one provider API key
 
-# 5. Start Redis
-docker run -d -p 6379:6379 redis:7-alpine
+# 3. Build and start everything (app + Redis)
+docker compose up --build
+
+# 4. Verify
+curl http://localhost:8000/health
+docker compose exec app python -m pytest tests/ -q   # 289 passed, 22 skipped
 
 # 6. Run the server
 uvicorn app.main:app --host 0.0.0.0 --port 8000
@@ -98,7 +95,7 @@ Use this to quickly orient yourself in the codebase.
 | File | What It Does |
 |------|-------------|
 | `tests/conftest.py` | Shared test fixtures (mock Redis, FAISS, proxy) |
-| `tests/test_*.py` | Test files (84 tests total) |
+| `tests/test_*.py` | Test files (289 tests, 22 live-API tests skipped without a key) |
 | `benchmarks/run_benchmark.py` | E2E benchmark runner |
 | `benchmarks/benchmark_utils.py` | Paraphrase, latency stats, accuracy utils |
 | `benchmarks/prompts_labeled.json` | 1000 labeled prompts for testing |

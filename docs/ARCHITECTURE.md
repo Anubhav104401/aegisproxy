@@ -1,296 +1,267 @@
 # AegisProxy Architecture
-> Last updated: v1.0.0 — Full Multi-Provider Release (Phases 0–10 complete)
+
+> How the gateway is put together, and why each piece is where it is.
+
+For the routing model specifically, see [ROUTING.md](ROUTING.md).
 
 ---
 
 ## Overview
 
-AegisProxy is an OpenAI-compatible LLM proxy middleware that sits between LLM-powered applications and upstream providers (OpenAI, Anthropic, Gemini, Groq, Mistral, Ollama, and 100+ more). It exposes an OpenAI-compatible `POST /v1/chat/completions` endpoint so apps can connect with zero code changes. All upstream calls are routed through the **LiteLLM Gateway**, which handles multi-provider auth, retries, and failover automatically. Behind the scenes, AegisProxy applies three optimizations to reduce cost and latency:
+AegisProxy is a single FastAPI process plus Redis. It speaks the OpenAI API, so an
+application integrates by changing one base URL.
 
-1. **Context compression** — summarizes long conversation histories to reduce token usage
-2. **Semantic caching** — returns cached responses for semantically similar prompts
-3. **Smart model routing** — routes simple prompts to cheaper models automatically
+Between accepting a request and forwarding it, the gateway does five things: authorises and
+governs it, decides which model should answer, shrinks the context, checks whether it has
+answered this before, and records what happened in enough detail to learn from.
 
----
+```mermaid
+flowchart TB
+    APP["Client (OpenAI SDK)"] --> MW
 
-## Build Status
+    subgraph PROC["AegisProxy process"]
+        direction TB
+        MW["TelemetryMiddleware<br/>correlation id · timing"]
+        SEC["security.py<br/>auth · tenant resolution"]
+        GOV["governance.py<br/>rate limit · budget"]
+        EMB["embedder.py<br/>MiniLM 384-d — computed once"]
+        RTR["ml_router.py + ml/<br/>classifier · difficulty · bandit"]
+        CMP["compressor.py<br/>summarise older turns"]
+        CCH["cache.py<br/>exact then semantic"]
+        PRX["proxy.py<br/>LiteLLM Router · failover"]
 
-| Component | Status | Phase |
-|-----------|:------:|:-----:|
-| FastAPI Gateway | ✅ | 1 |
-| OpenAI Proxy (passthrough + streaming) | ✅ | 1 |
-| Pydantic Request/Response Models | ✅ | 1 |
-| Error Propagation (4xx/5xx) | ✅ | 1 |
-| Embedding Service (all-MiniLM-L6-v2) | ✅ | 2 |
-| FAISS Vector Index | ✅ | 2 |
-| Semantic Cache (FAISS + Redis) | ✅ | 2 |
-| Rule-Based Complexity Classifier | ✅ | 3 |
-| Model Tier Routing | ✅ | 3 |
-| Context Compressor | ✅ | 4 |
-| Telemetry (SQLite, WAL mode) | ✅ | 5 |
-| Cost Estimation | ✅ | 5 |
-| Adaptive Similarity Thresholds | ✅ | 6 |
-| Cache Invalidation API | ✅ | 6 |
-| 1000-Prompt Benchmark Suite | ✅ | 7 |
-| E2E Benchmark Runner | ✅ | 7 |
-| Docker Compose | ✅ | 8 |
-| Modular Dashboard | ✅ | 8 |
-| Production Documentation | ✅ | 9 |
+        MW --> SEC --> GOV --> EMB --> RTR --> CMP --> CCH
+        CCH -- miss --> PRX
+    end
 
----
+    subgraph STATE["State"]
+        direction TB
+        SQL[("SQLite<br/>history · pointers · tenants<br/>router events · provider health")]
+        ANN[("ANN index<br/>IndexIDMap2 → HNSW")]
+        RDS[("Redis<br/>payloads · rate-limit buckets")]
+    end
 
-## Request Pipeline
+    subgraph PROV["Providers"]
+        direction LR
+        P1["OpenAI"]
+        P2["Anthropic"]
+        P3["Gemini"]
+        P4["Groq · Mistral · …"]
+    end
 
-This is the actual request flow as of v1.0.0:
+    CCH <--> ANN
+    CCH <--> RDS
+    CCH <--> SQL
+    RTR <--> SQL
+    GOV <--> SQL
+    GOV <--> RDS
+    PRX --> P1 & P2 & P3 & P4
+    PRX -- "cost · latency · outcome" --> RTR
 
-```
-User App (any OpenAI-compatible SDK)
-  │
-  ▼
-AegisProxy Gateway  ←  POST /v1/chat/completions
-  │
-  ├── Context Compressor  (summarize long conversation histories)
-  ├── Semantic Cache       (FAISS + Redis — return cached hit in <30ms)
-  ├── Model Router         (classify complexity → simple/complex tier)
-  │
-  ▼
-LiteLLM Gateway  ←  unified multi-provider call with failover & retries
-  │
-  ▼
-Provider API  (OpenAI / Anthropic / Gemini / Groq / Mistral / Ollama / 100+)
-```
-
-> **Provider-prefixed models** — pass `model: "groq/llama3-8b-8192"`, `model: "gemini/gemini-1.5-pro"`, or any LiteLLM-supported string directly. The gateway transparently handles auth, retries, and failover.
-
-Detailed pipeline:
-
-```
-Client Request (POST /v1/chat/completions)
-       │
-       ▼
-┌─────────────────┐
-│  Validate JSON   │  Pydantic models (app/models.py)
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Router Classify │  Token count + keyword signals (app/router.py)
-│  Select Model    │  SIMPLE → gpt-3.5-turbo, COMPLEX → gpt-4o
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Compressor      │  If tokens > threshold AND turns > min_turns:
-│  (non-streaming) │  Summarize older turns via LLM (app/compressor.py)
-│                  │  Skip if X-AegisProxy-No-Compress: true
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Cache Lookup    │  Embed prompt → search FAISS → check Redis
-│  (non-streaming) │  Uses adaptive threshold (auto-tuned from telemetry)
-│                  │  If stream=True → cache + compression SKIPPED
-└────────┬────────┘
-         │
-    ┌────┴────┐
-    │         │
- HIT ↓      MISS ↓
-    │         │
-    │    ┌────────────┐
-    │    │ Proxy Call  │  Forward to upstream with routed model
-    │    └────┬───────┘
-    │         │
-    │    ┌────────────┐
-    │    │ Cache Store │  Save response in Redis + embed in FAISS
-    │    └────┬───────┘
-    │         │
-    └────┬────┘
-         │
-         ▼
-┌─────────────────┐
-│ Telemetry Write │  Log model, latency, cost, cache hit, compression
-│                 │  (app/telemetry.py → SQLite WAL mode)
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Return Response │  + X-Cache (HIT/MISS), X-Model-Tier, X-Model-Selected,
-│                  │    X-Compressed, X-Compression-Ratio, X-Similarity headers
-└──────────────────┘
-```
-
-**Non-streaming:** Request → Validate → Router (classify + select model) → Compressor → Cache Lookup → LiteLLM Gateway → Cache Store → Telemetry → Response
-
-**Streaming:** Request → Validate → Router → LiteLLM Gateway (bypasses compression and caching entirely)
-
----
-
-## Component Diagram
-
-
-```
-┌──────────────────┐     ┌────────────────────┐
-│   Client / SDK   │────▶│  FastAPI Gateway    │
-└──────────────────┘     │  (app/main.py)      │
-                         └──────┬─────────────┘
-                                │
-              ┌─────────────────┼──────────────────┐
-              │                 │                   │
-              ▼                 ▼                   ▼
-    ┌──────────────┐  ┌──────────────┐   ┌──────────────────────┐
-    │ Model Router │  │ Semantic     │   │ LiteLLM Gateway      │
-    │ (router.py)  │  │ Cache        │   │ (proxy.py)           │
-    │              │  │ (cache.py)   │   │                      │
-    │ tiktoken +   │  │              │   │ 100+ providers:      │
-    │ keywords     │  │ Embedder +   │   │ OpenAI / Gemini /    │
-    └──────────────┘  │ VectorStore  │   │ Groq / Mistral /     │
-                      └──────┬───────┘   │ Anthropic / Ollama   │
-                             │           └──────────┬───────────┘
-                      ┌──────┴───────┐             │
-                      │ FAISS Index  │             ▼
-                      │ Redis Cache  │   ┌──────────────────────┐
-                      └──────────────┘   │ Provider API         │
-                                         └──────────────────────┘
-
-    ┌──────────────┐   ┌──────────────────┐   ┌────────────────┐
-    │ Adaptive     │   │ Context          │   │ Telemetry      │
-    │ Threshold    │   │ Compressor       │   │ Writer         │
-    │ Manager      │   │ (compressor.py)  │   │ (telemetry.py) │
-    │ (adaptive.py)│   │                  │   │ SQLite + WAL   │
-    └──────────────┘   └──────────────────┘   └────────────────┘
-
-    ┌──────────────────┐   ┌───────────────────────┐
-    │ Benchmark Runner │   │ Dashboard              │
-    │ (benchmarks/)    │   │ (docs/dashboard/)      │
-    └──────────────────┘   │ Static HTML/JS/CSS     │
-                           │ → fetches /v1/telemetry│
-                           └───────────────────────┘
+    CCH -- hit --> APP
+    PRX --> APP
 ```
 
 ---
 
-## Layer Responsibilities
+## Request pipeline
 
-| # | Layer | Responsibility | Files |
-|---|-------|---------------|-------|
-| 1 | API Gateway | Receives and validates OpenAI-compatible requests | `app/main.py`, `app/models.py` |
-| 2 | Model Router | Classifies prompt complexity, selects model tier | `app/router.py`, `config/routing_rules.yaml` |
-| 3 | Context Compressor | Summarizes long conversations to reduce token count | `app/compressor.py` |
-| 4 | Semantic Cache | Embeds prompts, searches FAISS, manages Redis cache | `app/cache.py`, `app/embedder.py`, `app/vector_store.py` |
-| 5 | LiteLLM Gateway | Forwards requests to 100+ upstream LLM providers with failover | `app/proxy.py` |
-| 6 | Telemetry | Tracks per-request metrics in SQLite (WAL mode) | `app/telemetry.py`, `app/costs.py` |
-| 7 | Middleware | Wraps requests with telemetry state | `app/middleware.py` |
-| 8 | Adaptive Thresholds | Auto-tunes similarity threshold from cache hit rates | `app/adaptive.py` |
-| 9 | Cache Management | Flush/invalidate cache entries, stats | `app/cache.py`, `app/main.py` |
-| 10 | Dashboard | Real-time telemetry visualization | `docs/dashboard/` |
-| 11 | Benchmarks | E2E tests for routing, caching, and latency | `benchmarks/` |
-| 12 | Config | Loads and validates environment variables at startup | `app/config.py` |
+| # | Stage | Module | Notes |
+|---|-------|--------|-------|
+| 1 | Correlation id | `middleware.py` | Minted **before** the handler, so the response header, the history row and the router ledger all reference the same id. Honours an inbound `X-Request-ID`. |
+| 2 | Authentication | `security.py` | API key → SHA-256 → tenant. Open mode returns the default workspace so local development needs no setup. |
+| 3 | Rate limit | `governance.py` | Redis token bucket, atomic via Lua so replicas share one budget. Falls back in-process. |
+| 4 | Budget | `governance.py` | Per-tenant daily/monthly caps from the history DB, cached for 20 s. `402` at the cap. |
+| 5 | Embed | `embedder.py` | **Once.** The vector is shared by the router and the cache. |
+| 6 | Route | `ml_router.py` | Classifier → difficulty score → tier → confidence gate → safety escalation → candidate filter → bandit. |
+| 7 | Compress | `compressor.py` | Summarises older turns when the conversation exceeds the threshold. |
+| 8 | Cache lookup | `cache.py` | Exact-match hash first (free), then ANN search with tenant isolation. |
+| 9 | Forward | `proxy.py` | LiteLLM Router with cross-provider fallbacks; failures feed the circuit breaker. |
+| 10 | Record | `storage.py`, `metrics.py` | History row, legacy telemetry row, Prometheus counters, bandit reward. |
 
----
-
-## Dashboard Architecture
-
-The dashboard is a standalone static web app at `docs/dashboard/`. It connects to the backend API for live data and falls back to mock data when the backend is unavailable.
-
-```
-docs/dashboard/
-├── index.html          # Page shell with all sections
-├── css/style.css       # Design system (dark theme)
-└── js/
-    ├── data.js         # Mock data + connection check
-    ├── ui.js           # Toast, modal, sidebar, formatters
-    ├── charts.js       # 6 Chart.js charts
-    ├── tables.js       # Table rendering + pagination
-    └── app.js          # Navigation, data loading, normalization
-```
-
-**API endpoints used by dashboard:**
-- `GET /health` — connection detection
-- `GET /v1/telemetry?limit=50` — request records
-- `GET /v1/telemetry/summary` — aggregated metrics
-- `GET /v1/cache/stats` — cache statistics
-
-For full details, see [DASHBOARD.md](DASHBOARD.md).
+Streaming follows the same path through step 9, then wraps the generator so usage,
+time-to-first-token and cost are recorded when the stream closes — including on client
+disconnect, because the provider billed for those tokens regardless.
 
 ---
 
-## Technology Stack
+## Data model
 
-| Component | Technology | Version |
-|-----------|-----------|---------| 
-| Web Framework | FastAPI | 0.115.6 |
-| **LLM Gateway** | **LiteLLM** | 1.x |
-| Embedding Model | all-MiniLM-L6-v2 | via sentence-transformers 3.3.1 |
-| Vector Index | FAISS (CPU) | 1.9.0.post1 |
-| Cache Store | Redis | 7 (Alpine) |
-| Token Counter | tiktoken | 0.8.0 |
-| Config | Pydantic Settings | 2.7.1 |
-| Logging | structlog | 24.4.0 |
-| Testing | pytest + httpx | 8.3.4 / 0.28.1 |
-| Dashboard | Chart.js 4.x | CDN |
-| Containerization | Docker + Docker Compose | — |
+### `history` — the request record
 
----
+One row per proxied request, cache hits included. Cache hits *are* requests, and a hit-rate
+that excludes them is wrong in the direction that flatters the product.
 
-## Telemetry Schema
+| Group | Columns |
+|-------|---------|
+| Identity | `request_id`, `timestamp`, `tenant_id`, `user_id`, `session_id`, `endpoint` |
+| Decision | `model_requested`, `model_used`, `provider`, `tier`, `category`, `route_source`, `route_reason`, `route_confidence`, `route_latency_ms`, `escalated` |
+| Content | `prompt_hash`, `prompt_preview`, `response_preview`, `message_count` (redacted) |
+| Economics | `prompt_tokens`, `completion_tokens`, `cost_usd`, `baseline_cost_usd`, `saved_usd` |
+| Performance | `latency_ms`, `ttft_ms`, `streamed` |
+| Cache | `cache_hit`, `cache_key`, `similarity_score`, `compressed`, `compression_ratio`, `tokens_saved` |
+| Outcome | `status`, `status_code`, `error_type`, `feedback_score` |
 
-Implemented in `app/telemetry.py` using SQLite with WAL mode for concurrent writes:
+Indexed on timestamp, tenant+timestamp, model, tier, status, cache_hit and prompt hash.
 
-```sql
-CREATE TABLE telemetry (
-    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    request_id          TEXT UNIQUE,
-    timestamp           DATETIME,
-    model_requested     TEXT,
-    model_used          TEXT,
-    cache_hit           BOOLEAN,
-    similarity_score    REAL,
-    prompt_tokens       INTEGER,
-    completion_tokens   INTEGER,
-    estimated_cost_usd  REAL,
-    latency_ms          REAL,
-    compressed          BOOLEAN,
-    compression_ratio   REAL
-);
-```
+### `pointers` — the cache registry
 
-**Endpoints:**
-- `GET /v1/telemetry?limit=50&offset=0` — paginated records, newest first
-- `GET /v1/telemetry/summary` — aggregated stats (total requests, cache hit rate, avg latency, total cost, p95 latency)
+Maps each cache key to its ANN vector id and Redis payload, with TTL, hit count, realised
+savings, tenant, size and state (`active` / `expired` / `evicted`).
+
+v1 kept this in a JSON side-car that could drift from the index after a crash. Now it is the
+authoritative source: the index holds vectors keyed by id, SQLite holds everything else, and
+the two are reconciled by the sweeper.
+
+### Supporting tables
+
+`tenants` (keys, budgets, limits, model allow-lists) · `feedback` (quality signal, becomes
+training data) · `router_events` (bandit ledger: arm, context, realised reward) ·
+`provider_health` (circuit-breaker state) · `sequences` (atomic vector-id counter) · plus the
+v1 `telemetry`, `request_log` and `threshold_history` tables, retained so the older endpoints
+keep working.
+
+Schema is created lazily per database path, so every entry point — the app, a unit test, a
+CLI script — works standalone with no ordering constraint.
 
 ---
 
-## Adaptive Threshold Schema
+## The vector index
 
-```sql
-CREATE TABLE threshold_history (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    timestamp       TEXT,
-    threshold       REAL,
-    cache_hit_rate  REAL,
-    action          TEXT  -- 'raised', 'lowered', or 'unchanged'
-);
-```
+`IndexIDMap2` wrapping `IndexFlatIP`, promoted to `IndexHNSWFlat` past
+`VECTOR_HNSW_THRESHOLD`.
 
-**Endpoints:**
-- `GET /v1/threshold` — current threshold, baseline, last evaluation
-- `POST /v1/threshold/evaluate` — manually trigger threshold evaluation
-- `GET /v1/cache/stats` — vector count, Redis keys, active threshold
-- `DELETE /v1/cache` — flush FAISS + Redis
-- `DELETE /v1/cache/{key}` — invalidate a specific entry
+Three properties this buys:
+
+- **Stable ids.** Positions shift on delete; explicit ids do not. A search result can always
+  be resolved through the pointer table.
+- **O(1) deletes.** `remove_ids` instead of rebuilding the index, which v1 had to do because
+  `IndexFlatIP` has no delete.
+- **Logarithmic search at scale.** Exact scan is the right choice while the corpus is small
+  and quietly becomes the latency floor once it isn't. HNSW (Malkov & Yashunin, 2016) gives
+  ~logarithmic search at >95% recall at these settings.
+
+Vectors are L2-normalised and the metric is inner product, so it is cosine similarity.
+Persistence writes to a temp file and atomically renames, so an interrupted save leaves the
+previous good index intact.
+
+Ids come from an atomic SQLite sequence, never from `MAX(faiss_id)` — the pointer row is
+written *after* the vector is indexed, so deriving ids from that table handed the same id to
+concurrent writers.
 
 ---
 
-## Architecture Decision Records
+## Layer responsibilities
 
-All ADRs are documented in [DECISIONS.md](../DECISIONS.md).
+| Layer | Modules | Owns |
+|-------|---------|------|
+| Transport | `main.py`, `middleware.py`, `models.py` | HTTP, correlation ids, OpenAI schema |
+| Policy | `ml_router.py`, `ml/`, `catalog.py`, `router.py` | Which model answers, and why |
+| Optimisation | `cache.py`, `vector_store.py`, `compressor.py`, `embedder.py` | Not paying twice |
+| Governance | `security.py`, `governance.py` | Who may call, how much, how often |
+| Egress | `proxy.py` | Provider abstraction, failover, cost attribution |
+| Persistence | `storage.py`, `telemetry.py` | Durable state |
+| Observability | `metrics.py`, `api/analytics.py` | What happened |
+| Control | `api/control.py`, `api/admin.py` | Changing behaviour at runtime |
 
-| ADR | Decision | Status |
-|-----|----------|--------|
-| ADR-001 | FAISS over Qdrant for MVP | ✅ Implemented (Phase 2) |
-| ADR-002 | Rule-based classifier first | ✅ Implemented (Phase 3) |
-| ADR-003 | SQLite for telemetry | ✅ Implemented (Phase 5) |
-| ADR-004 | all-MiniLM-L6-v2 embeddings | ✅ Implemented (Phase 2) |
+---
 
-Each ADR includes context, decision rationale, and a documented upgrade path.
+## Failure philosophy
 
+Everything degrades **open**. A proxy in a request path that fails closed on an
+infrastructure hiccup turns a cache outage into a total outage.
+
+| Dependency down | Behaviour |
+|-----------------|-----------|
+| Redis | Cache misses, in-process rate limiting; requests still served |
+| SQLite write fails | Logged, request unaffected — storage writers never propagate |
+| Router artifact missing/corrupt | Keyword fallback |
+| Bandit state incompatible | Discarded with a warning, relearns |
+| A provider failing | Circuit opens; the router stops selecting it *before* the call |
+| All providers for a tier down | Breaker ignored rather than refusing — degraded beats nothing |
+| Every deployment in cooldown | `503` (retryable), not `500` |
+
+---
+
+## Technology choices
+
+| Concern | Choice | Why |
+|---------|--------|-----|
+| Web | FastAPI + uvicorn | Async, OpenAPI for free, minimal ceremony |
+| Providers | LiteLLM Router | 100+ providers behind one schema, with retries and fallbacks |
+| Embeddings | `all-MiniLM-L6-v2` | 384-d, ~80 MB, fast on CPU, runs locally — prompts never leave the machine |
+| ANN | FAISS | Mature, exact and approximate in one library |
+| Classifier | NumPy | One matmul at serving time; no extra heavyweight dependency; the artifact is a diffable `.npz` |
+| Online policy | LinUCB | Well-understood regret bounds, O(d²) updates, no training loop in the request path |
+| Payloads | Redis | TTL eviction and shared state across replicas |
+| Metadata | SQLite (WAL) | Zero-ops, transactional, good enough well past the point where you would want Postgres — and a clean migration when you do |
+| Metrics | Hand-rolled Prometheus text | Four counters and a histogram do not justify a dependency that can stop the container booting |
+| Console | Vanilla JS + Chart.js | No build step, no framework churn, loads instantly |
+
+---
+
+## Scaling notes
+
+<a id="scaling"></a>
+
+**AegisProxy is a single-replica design.** That is a real constraint, not a
+tuning parameter, and it is worth being precise about what breaks and what does
+not.
+
+### What is shared, and what is not
+
+| State | Location | Shared across replicas? |
+|-------|----------|------------------------|
+| Cached response payloads | Redis | **Yes** |
+| Rate-limit buckets | Redis (atomic Lua) | **Yes** |
+| History, pointers, tenants, router events | SQLite on the data volume | Only if the volume is shared |
+| ANN vector index | Per-process, on the data volume | **No** — each replica builds its own |
+| Bandit weights | Per-process `.npz` | **No** — but see below |
+
+### Running several replicas anyway
+
+It is not *incorrect*. The pointer table self-heals when a replica meets a
+vector id it does not hold: no pointer row means the vector is dropped on
+sight. Nothing returns a wrong answer.
+
+It is *degraded*:
+
+- **Cache hit rate falls.** A prompt cached by replica A is not in replica B's
+  index, so B re-fetches it. With N replicas you get roughly 1/N of the
+  semantic hit rate. (Exact-match hits still work, because those come from
+  Redis.)
+- **Indexes churn.** Both replicas write pointer rows for the same cache key;
+  the loser's vector becomes unreferenced and is reclaimed on its next search.
+- **SQLite has multiple writers.** WAL handles this on a local volume. It does
+  **not** handle it safely over NFS or most network filesystems.
+
+The gateway detects this at startup and logs
+`storage.multiple_replicas_detected` with the peer list, and
+`/v1/analytics/health` reports it under `deployment`. Silence there means one
+replica.
+
+The bandit is the exception that mostly resolves itself: every replica
+warm-starts by replaying the shared `router_events` table, so they converge on
+the same policy rather than each exploring independently.
+
+### If you need to scale out
+
+Scale **vertically first**. One process handles substantial traffic — the
+embedding is the only CPU-heavy step and it is ~3 ms.
+
+For genuine horizontal scale, two components need replacing, and the interfaces
+are deliberately narrow enough that each is a module swap rather than a rewrite:
+
+1. **`app/storage.py` → Postgres.** Every query goes through this module; it is
+   parameterised SQL with no SQLite-specific syntax outside the schema and the
+   `sequences` counter.
+2. **`app/vector_store.py` → a shared vector service** (Qdrant, pgvector,
+   Weaviate). The interface is four methods: `add`, `search`, `remove_many`,
+   `persist`.
+
+Until then, one replica per data volume is the supported configuration.
+
+## Architecture decision records
+
+See [`DECISIONS.md`](../DECISIONS.md) for the full log, and the *Engineering decisions*
+section of the README for the ones that shaped v2.

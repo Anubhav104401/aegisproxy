@@ -1,160 +1,176 @@
-# AegisProxy Dashboard
+# The Console
 
-> Real-time monitoring dashboard for the AegisProxy LLM proxy.
+> Live operations UI for AegisProxy, served at `/dashboard`.
 
----
-
-## Overview
-
-The dashboard is a standalone static web application located at `docs/dashboard/`. It visualizes telemetry data from the AegisProxy backend in real time and falls back to mock data when the backend is unavailable.
-
-
-
----
-
-## How to Open
-
-**Option A — Open directly in your browser:**
+Everything on these pages is read from the running gateway. There is no mock data and no
+build step — it is vanilla JS, one vendored copy of Chart.js, and the analytics API.
 
 ```
-docs/dashboard/index.html
+http://localhost:8000/dashboard
 ```
-
-The dashboard auto-detects the backend. If `http://localhost:8000/health` responds, it shows live data. Otherwise, it shows mock data with a "Using Mock Data" badge.
-
-**Option B — File URL:**
-
-```
-file:///path/to/aegisproxy/docs/dashboard/index.html
-```
-
-> **Note:** The dashboard is a static site. It does not need a web server — just open the HTML file.
 
 ---
 
 ## Pages
 
-| Page | What It Shows |
-|------|--------------|
-| **Overview** | Metric cards (total requests, cache hit rate, avg latency, total cost), requests-over-time chart, model distribution doughnut, recent requests table |
-| **Requests** | Full request log with search, model filter, cache status filter, tier filter, pagination |
-| **Cache** | Cache stats (entries, memory, hit rate, avg similarity), similarity distribution chart, cache entries table |
-| **Router** | Accuracy ring, routing categories table, model assignment chart |
-| **Telemetry** | Daily cost trend, average latency trend, cache hit rate trend (all as line charts) |
-| **Settings** | API URL, cache TTL, similarity threshold, max tokens configuration |
+### Overview
+
+Six KPI tiles with period-over-period deltas and sparklines: requests served (cache hits
+included), cache hit rate, spend, saved, p95 latency, errors.
+
+Below them a switchable timeline — **Requests** (hits vs upstream calls, stacked), **Cost**
+(actual against the no-routing baseline), **Latency**, **Tokens** — plus a live activity feed,
+tier and model mix donuts, a savings breakdown, and the ten most recent requests.
+
+### Live Traffic
+
+Continuously refreshed request stream, newest first, with the routing source and calibrated
+confidence for each row. Click any row for the full decision.
+
+### History
+
+The durable record: searchable across prompts, responses and request ids, filterable by
+model, tier, category, cache outcome and status, paginated, and exportable to CSV.
+
+Clicking a row opens the drill-down: the routing decision (tier, category, confidence, who
+decided, decision time, whether it escalated and why), the economics (tokens, cost, baseline,
+saved), performance including time-to-first-token, the cache and compression outcome, the
+redacted prompt and response previews, and 👍/👎 buttons that feed the bandit directly.
+
+### Router IQ
+
+The most information-dense page.
+
+**Model card** — artifact version, training date, encoder, input dimensions, training rows,
+test accuracy, the keyword-rule baseline on the same split, the lift between them,
+calibration temperature, expected calibration error, category-head accuracy, kNN exemplar
+count, and a colour-scaled confusion matrix with per-class F1.
+
+**Routing playground** — paste a prompt, see how it would be routed. Dry run: no provider is
+called and nothing is billed. Returns the tier, category, confidence, chosen model, projected
+cost, the difficulty terms, the structural features that moved the decision, and the nearest
+labelled training prompts as evidence.
+
+**Distributions** — tier mix, task categories, calibrated-confidence spread.
+
+**Bandit arms** — pulls, mean reward, average cost and latency per model, so you can see the
+online policy converging.
+
+**Decision sources** — how many requests each path decided (`ml`, `ml+bandit`, `ml+rules`,
+`override`), with average confidence and decision latency.
+
+**Model catalog** — the candidate pool with pricing, context windows, quality priors and
+availability. Models without a configured credential show as *no key*.
+
+Actions: **Reload model** (pick up a newly trained artifact) and **Retrain** (fit on the
+labelled set plus collected feedback, then hot-reload).
+
+### Cache & Pointers
+
+Hit rate, cached entries, **reuse rate** (what fraction of entries were ever hit again — low
+reuse means the cache is storing prompts nobody asks twice), spend avoided, latency avoided,
+payload stored.
+
+A histogram of hit similarity shows how close the matches actually were, which is the
+signal for tuning `SIMILARITY_THRESHOLD`.
+
+The **pointer database** explorer lists every cached entry — prompt, model, vector id, hits,
+savings, size, age, TTL, state — searchable and sortable, with per-row eviction.
+
+Actions: **Sweep expired**, **Persist index**, **Flush all** (confirmed).
+
+### Cost & Budgets
+
+Actual spend against the baseline (every request on the frontier model, no cache), with the
+gap shown as the saving, split three ways: cache, routing and compression.
+
+Per-model economics: requests, cache hits, tokens, spend, cost per 1k tokens, average
+latency, error rate and mean feedback score.
+
+Per-tenant table with budget meters that turn amber at 80% and red at the cap.
+
+### System
+
+Component health cards (Redis with ping latency, database with row counts, vector index,
+ML router, runtime), provider circuit-breaker states with error rates, error breakdown by
+type, latency percentiles, and storage usage.
+
+### Settings
+
+Runtime configuration applied without a restart, each field with an explanation of what it
+does. Also holds your admin API key (stored in this browser only, sent as `X-API-Key`) and
+console preferences.
+
+A banner appears whenever `ADMIN_API_KEY` is unset, because an unlocked control plane should
+be visible rather than silent.
 
 ---
 
-## Backend API Endpoints
+## Interaction
 
-The dashboard fetches data from these backend endpoints:
+| Key | Action |
+| :-- | :-- |
+| `Ctrl`/`⌘` + `K` or `/` | Command palette — jump to a page, run any action |
+| `1`–`8` | Jump to page |
+| `R` | Refresh now |
+| `T` | Cycle theme |
+| `A` | Toggle auto-refresh |
+| `Esc` | Close modal, palette or sidebar |
 
-| Endpoint | Used For |
-|----------|----------|
-| `GET /health` | Connection detection (API Connected / Mock Data) |
-| `GET /v1/telemetry?limit=50` | Request records for tables |
-| `GET /v1/telemetry/summary` | Metric cards (total requests, hit rate, latency, cost) |
-| `GET /v1/cache/stats` | Cache statistics |
+The time range (1h / 24h / 7d / 30d / All) applies to every page and persists.
+
+Auto-refresh defaults to 10 seconds and pauses automatically while the tab is backgrounded
+or a modal is open, then refreshes on focus so the console is never showing stale numbers
+without saying so.
+
+Light and dark are both first-class and follow the OS by default; the toggle overrides it.
+Preferences are stored in `localStorage` and every access is guarded, so a private window or
+blocked site data degrades to defaults rather than breaking the page.
 
 ---
 
-## Architecture
+## Design notes
 
-The dashboard is built with vanilla HTML, CSS, and JavaScript — no build tools, no frameworks.
+**Empty states explain themselves.** A fresh gateway has no traffic. Every panel says what
+would populate it and how to make that happen, rather than rendering an empty axis.
 
+**Prompt text is escaped everywhere.** Previews are user-controlled text; they are redacted
+server-side and HTML-escaped client-side before interpolation.
+
+**Charts read the CSS custom properties**, so a theme switch repaints them with no second
+palette to maintain. They are also observed with a `ResizeObserver` — Chart.js measures its
+container once at construction, and a late web font or a settling grid would otherwise leave
+a doughnut rendered as a sliver.
+
+**Failure is local.** Each panel fetches what it needs; one failing endpoint shows an error in
+that card while the rest of the page renders. If the gateway is unreachable entirely, the boot
+screen says so, names the URL it tried, and offers a retry.
+
+**Mutating actions are guarded.** A `401` produces "admin credentials required — set your key
+in Settings" rather than a silent no-op.
+
+---
+
+## Populating it for a demo
+
+```bash
+docker compose exec app python -m scripts.seed_demo --days 7 --requests 1200
+docker compose exec app python -m scripts.seed_demo --purge
 ```
-docs/dashboard/
-├── index.html          # Shell: sidebar, header, all page sections
-├── css/
-│   └── style.css       # Complete design system (dark theme, components)
-└── js/
-    ├── data.js         # Mock data + API connection check
-    ├── ui.js           # Toast, modal, sidebar, formatters, clipboard
-    ├── charts.js       # Chart.js chart initialization (6 charts)
-    ├── tables.js       # Table rendering, pagination, filters
-    └── app.js          # Page navigation, data loading, normalization
-```
 
-### Data Flow
-
-```
-1. app.js → init()
-2.   → checkAPIConnection()     (ui.js → GET /health)
-3.   → loadData()
-4.     → If connected: fetch summary + telemetry + cache stats
-5.       → normalizeRequest(r) + _normalizeApiRecord(r)
-6.     → If disconnected: use mock data from data.js
-7.   → navigateTo('overview')
-8.     → initOverviewPage() → charts.js + tables.js render
-```
-
-### Key Design Decisions
-
-- **No framework**: Keeps the dashboard zero-dependency and instant-loading
-- **Mock fallback**: Works offline for demos and development
-- **Normalization layer**: `normalizeRequest()` and `_normalizeApiRecord()` in app.js translate backend field names to the frontend schema
-- **Chart.js**: All 6 charts use Chart.js 4.x loaded from CDN
-- **Dark theme**: Premium dark UI with glassmorphism effects
+Synthetic rows are tagged with a `demo-` tenant prefix and a `[demo]` prompt marker, so
+`--purge` removes all of them and nothing else. The seeder writes only to SQLite — Redis and
+the vector index are untouched.
 
 ---
 
-## Element IDs
+## Serving it elsewhere
 
-These IDs are used by the test suite and JavaScript modules. Do not rename them:
+The console is static. It can be served from any host; it resolves the gateway as:
 
-| ID | Element |
-|----|---------|
-| `req-tbody` | Request log table body |
-| `cache-tbody` | Cache entries table body |
-| `router-tbody` | Router categories table body |
-| `recent-tbody` | Recent requests table body (overview) |
-| `chart-requests` | Requests over time canvas |
-| `chart-models` | Model distribution canvas |
-| `chart-similarity` | Similarity distribution canvas |
-| `chart-latency` | Latency trend canvas |
-| `chart-cost` | Cost trend canvas |
-| `chart-hitrate` | Hit rate trend canvas |
-| `clear-cache-btn` | Clear cache button |
-| `req-search` | Request search input |
-| `cache-filter` | Cache filter select |
-| `tier-filter` | Tier filter select |
-| `export-btn` | Export CSV button |
-| `simulate-btn` | Simulate request button |
-| `conn-badge` | Connection status badge |
-| `sidebar-toggle` | Sidebar collapse button |
-| `toast-container` | Toast notification container |
+1. Same origin when served from `/dashboard`
+2. `localhost:8000` when opened as a `file://`
+3. `localStorage['aegis.apiBase']` otherwise
 
----
-
-## Telemetry Charts
-
-
-
-The Telemetry page shows three trend charts:
-- **Daily Cost** — API spend over time (line + area)
-- **Average Latency** — Response time trends (line + area)
-- **Cache Hit Rate** — Cache effectiveness over time (line + area, 0–100%)
-
----
-
-## Development
-
-### Modifying the Dashboard
-
-1. Edit files directly in `docs/dashboard/`
-2. Refresh the browser — no build step needed
-3. If adding new element IDs, update the table above
-
-### Adding a New Page
-
-1. Add a `<section id="page-yourpage" class="page">` in `index.html`
-2. Add a nav item in the sidebar with `data-page="yourpage"`
-3. Add a case in `navigateTo()` in `app.js`
-4. Create an `initYourPage(data)` function
-
-### Adding a New Chart
-
-1. Add a `<canvas id="chart-yourname">` in the page section
-2. Create an `initYourNameChart(data)` function in `charts.js`
-3. Call it from the page initializer in `app.js`
-4. Register it in the `_charts` object for cleanup on page change
+Set `CORS_ALLOW_ORIGINS` on the gateway if you host it on a different origin, and set
+`DASHBOARD_ENABLED=false` to stop the gateway serving it at all.

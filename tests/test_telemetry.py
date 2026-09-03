@@ -47,9 +47,37 @@ def test_summary_cache_hit_rate():
 
 
 def test_cost_estimation_accuracy():
+    """Cost is the published rate applied to the token counts.
+
+    Derived from the rate table rather than a hard-coded total: this test
+    previously asserted 0.0125, which silently encoded gpt-4o's older
+    $5/$15 pricing and failed only when the rate was corrected to
+    $2.50/$10. A test that pins a price is a test that has to be edited
+    every time a provider changes one.
+    """
+    from app.costs import get_rates
+
+    input_rate, output_rate = get_rates("gpt-4o")
+    expected = 1000 * input_rate / 1e6 + 500 * output_rate / 1e6
+
     cost = estimate_cost("gpt-4o", prompt_tokens=1000, completion_tokens=500)
-    # 1000 * 5/1M + 500 * 15/1M = 0.005 + 0.0075 = 0.0125
-    assert cost == pytest.approx(0.0125, rel=0.01)
+    assert cost == pytest.approx(expected, rel=0.01)
+
+
+def test_cost_scales_linearly_with_tokens():
+    single = estimate_cost("gpt-4o", prompt_tokens=1000, completion_tokens=500)
+    double = estimate_cost("gpt-4o", prompt_tokens=2000, completion_tokens=1000)
+    assert double == pytest.approx(single * 2, rel=1e-6)
+
+
+def test_output_tokens_cost_more_than_input():
+    """True for every provider in the table; a table edit that breaks it is a typo."""
+    from app.costs import PRICE_TABLE_PER_1M
+
+    for model, (input_rate, output_rate) in PRICE_TABLE_PER_1M.items():
+        if input_rate == 0:
+            continue  # local models are free in both directions
+        assert output_rate >= input_rate, f"{model} prices output below input"
 
 
 def test_duplicate_request_id_ignored():
@@ -63,3 +91,53 @@ def test_summary_total_requests():
         write_record(make_record(request_id=f"req-{i}"))
     summary = get_summary()
     assert summary["total_requests"] == 3
+
+
+class TestDatabasePathResolution:
+    """The path was a module constant bound at import time.
+
+    That meant a later change to SQLITE_DB_PATH was ignored: telemetry kept
+    writing wherever it was first configured while app.storage followed the
+    new value — two writers, two files, and rows that appeared to vanish.
+    """
+
+    def test_follows_settings_when_not_overridden(self, monkeypatch, tmp_path):
+        import app.telemetry as t
+        from app.config import get_settings
+
+        monkeypatch.delattr(t, "DB_PATH", raising=False)
+        target = str(tmp_path / "from_settings.db")
+        monkeypatch.setenv("SQLITE_DB_PATH", target)
+        get_settings.cache_clear()
+        try:
+            assert t._db_path() == target
+            assert t.DB_PATH == target
+        finally:
+            get_settings.cache_clear()
+
+    def test_reflects_a_later_settings_change(self, monkeypatch, tmp_path):
+        """The exact failure mode the old import-time constant had."""
+        import app.telemetry as t
+        from app.config import get_settings
+
+        monkeypatch.delattr(t, "DB_PATH", raising=False)
+        monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path / "first.db"))
+        get_settings.cache_clear()
+        first = t._db_path()
+
+        monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path / "second.db"))
+        get_settings.cache_clear()
+        try:
+            assert t._db_path() != first
+            assert t._db_path().endswith("second.db")
+        finally:
+            get_settings.cache_clear()
+
+    def test_explicit_assignment_wins(self, monkeypatch, tmp_path):
+        """A deliberate override must still take precedence."""
+        import app.telemetry as t
+
+        override = str(tmp_path / "explicit.db")
+        monkeypatch.setattr(t, "DB_PATH", override, raising=False)
+        monkeypatch.setenv("SQLITE_DB_PATH", str(tmp_path / "ignored.db"))
+        assert t._db_path() == override

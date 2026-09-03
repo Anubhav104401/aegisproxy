@@ -1,296 +1,264 @@
-/* ============================================
-   AEGISPROXY DASHBOARD – CHART.JS CHARTS
-   ============================================ */
+/* =====================================================================
+   AegisProxy Console — chart factories (Chart.js 4)
+   =====================================================================
+   Charts read their colours from the CSS custom properties, so a theme
+   switch repaints them with no second palette to keep in sync.
+   ===================================================================== */
 
-// Store references so we can destroy on page change
-const _charts = {};
+const Charts = (() => {
+  const instances = new Map();
 
-// ─── GLOBAL DEFAULTS ─────────────────────────────────────────
-function _applyDefaults() {
-  Chart.defaults.color = '#a1a1a1';
-  Chart.defaults.borderColor = 'rgba(255,255,255,0.06)';
-  Chart.defaults.font.family = "'Inter', -apple-system, BlinkMacSystemFont, sans-serif";
-  Chart.defaults.font.size = 11;
-  Chart.defaults.plugins.legend.labels.boxWidth = 10;
-  Chart.defaults.plugins.legend.labels.boxHeight = 10;
-  Chart.defaults.plugins.legend.labels.padding = 16;
-  Chart.defaults.plugins.legend.labels.useBorderRadius = true;
-  Chart.defaults.plugins.legend.labels.borderRadius = 2;
-  Chart.defaults.animation = { duration: 800, easing: 'easeOutQuart' };
-  Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(17,17,17,0.95)';
-  Chart.defaults.plugins.tooltip.titleColor = '#ededed';
-  Chart.defaults.plugins.tooltip.bodyColor = '#a1a1a1';
-  Chart.defaults.plugins.tooltip.borderColor = 'rgba(255,255,255,0.1)';
-  Chart.defaults.plugins.tooltip.borderWidth = 1;
-  Chart.defaults.plugins.tooltip.cornerRadius = 8;
-  Chart.defaults.plugins.tooltip.padding = 10;
-  Chart.defaults.plugins.tooltip.displayColors = true;
-  Chart.defaults.plugins.tooltip.boxPadding = 4;
-}
+  const cssVar = (name, fallback = '#888') =>
+    (getComputedStyle(document.documentElement).getPropertyValue(name) || fallback).trim();
 
-const PALETTE = [
-  '#3b82f6', '#8b5cf6', '#06b6d4', '#22c55e',
-  '#f59e0b', '#ef4444', '#ec4899', '#f97316'
-];
+  const palette = () => [
+    cssVar('--c1'), cssVar('--c2'), cssVar('--c3'), cssVar('--c4'),
+    cssVar('--c5'), cssVar('--c6'), cssVar('--c7'), cssVar('--c8'),
+  ];
 
-// ─── REQUESTS OVER TIME (bar) ────────────────────────────────
-function initRequestsChart(data) {
-  _applyDefaults();
-  const ctx = document.getElementById('chart-requests');
-  if (!ctx) return;
+  function alpha(color, a) {
+    const c = color.trim();
+    if (c.startsWith('#')) {
+      const hex = c.length === 4
+        ? c.slice(1).split('').map(x => x + x).join('')
+        : c.slice(1);
+      const n = parseInt(hex, 16);
+      return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+    }
+    return c;
+  }
 
-  _charts.requests = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels: data.map(d => d.date.slice(5)),
-      datasets: [
-        {
-          label: 'Cache Hits',
-          data: data.map(d => d.cache_hits),
-          backgroundColor: 'rgba(34,197,94,0.7)',
-          borderRadius: 4,
-          borderSkipped: false,
-          barPercentage: 0.7,
-          categoryPercentage: 0.8,
-        },
-        {
-          label: 'Cache Misses',
-          data: data.map(d => d.cache_misses),
-          backgroundColor: 'rgba(59,130,246,0.7)',
-          borderRadius: 4,
-          borderSkipped: false,
-          barPercentage: 0.7,
-          categoryPercentage: 0.8,
-        }
-      ]
-    },
-    options: {
+  function baseOptions() {
+    const text = cssVar('--text-2');
+    const grid = cssVar('--border');
+    return {
       responsive: true,
       maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: { position: 'top', align: 'end' },
-      },
-      scales: {
-        x: {
-          stacked: true,
-          grid: { display: false },
-          ticks: { maxRotation: 0 },
-        },
-        y: {
-          stacked: true,
-          grid: { color: 'rgba(255,255,255,0.04)' },
-          ticks: { precision: 0 },
-        }
-      }
-    }
-  });
-}
-
-// ─── MODELS DISTRIBUTION (doughnut) ──────────────────────────
-function initModelsChart(data) {
-  _applyDefaults();
-  const ctx = document.getElementById('chart-models');
-  if (!ctx) return;
-
-  // Count by model
-  const counts = {};
-  data.forEach(r => { counts[r.model] = (counts[r.model] || 0) + 1; });
-  const labels = Object.keys(counts);
-  const values = Object.values(counts);
-
-  _charts.models = new Chart(ctx, {
-    type: 'doughnut',
-    data: {
-      labels,
-      datasets: [{
-        data: values,
-        backgroundColor: PALETTE.slice(0, labels.length),
-        borderWidth: 0,
-        hoverOffset: 6,
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      cutout: '68%',
-      plugins: {
         legend: {
-          position: 'right',
-          labels: { padding: 12 },
+          display: true,
+          position: 'bottom',
+          labels: {
+            color: text, boxWidth: 9, boxHeight: 9, usePointStyle: true,
+            pointStyle: 'circle', padding: 14, font: { size: 11.5 },
+          },
+        },
+        tooltip: {
+          backgroundColor: cssVar('--surface'),
+          titleColor: cssVar('--text'),
+          bodyColor: cssVar('--text-2'),
+          borderColor: cssVar('--border-2'),
+          borderWidth: 1,
+          padding: 10,
+          cornerRadius: 8,
+          displayColors: true,
+          boxWidth: 8, boxHeight: 8, usePointStyle: true,
+          titleFont: { size: 12, weight: '600' },
+          bodyFont: { size: 11.5 },
         },
       },
-    }
-  });
-}
-
-// ─── SIMILARITY DISTRIBUTION (histogram-like bar) ────────────
-function initSimilarityChart(entries) {
-  _applyDefaults();
-  const ctx = document.getElementById('chart-similarity');
-  if (!ctx) return;
-
-  // Bucketize
-  const buckets = { '0.90-0.92': 0, '0.92-0.94': 0, '0.94-0.96': 0, '0.96-0.98': 0, '0.98-1.00': 0 };
-  entries.forEach(e => {
-    const s = e.similarity;
-    if (s < 0.92) buckets['0.90-0.92']++;
-    else if (s < 0.94) buckets['0.92-0.94']++;
-    else if (s < 0.96) buckets['0.94-0.96']++;
-    else if (s < 0.98) buckets['0.96-0.98']++;
-    else buckets['0.98-1.00']++;
-  });
-
-  _charts.similarity = new Chart(ctx, {
-    type: 'bar',
-    data: {
-      labels: Object.keys(buckets),
-      datasets: [{
-        label: 'Entries',
-        data: Object.values(buckets),
-        backgroundColor: 'rgba(139,92,246,0.7)',
-        borderRadius: 6,
-        borderSkipped: false,
-        barPercentage: 0.6,
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
       scales: {
-        x: { grid: { display: false } },
-        y: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { precision: 0 } },
-      }
+        x: { grid: { display: false }, ticks: { color: cssVar('--text-3'), font: { size: 10.5 }, maxRotation: 0, autoSkipPadding: 18 }, border: { color: grid } },
+        y: { beginAtZero: true, grid: { color: grid, drawTicks: false }, ticks: { color: cssVar('--text-3'), font: { size: 10.5 }, padding: 6 }, border: { display: false } },
+      },
+      animation: { duration: 350 },
+    };
+  }
+
+  const observers = new Map();
+
+  function mount(id, config) {
+    const canvas = document.getElementById(id);
+    if (!canvas || typeof Chart === 'undefined') return null;
+    destroy(id);
+    const chart = new Chart(canvas, config);
+    instances.set(id, chart);
+    watchSize(id, canvas, chart);
+    return chart;
+  }
+
+  /* Chart.js measures its container once, at construction. A late web font,
+     a scrollbar appearing, or a grid settling after first paint all change
+     that measurement afterwards - which is how a doughnut ends up rendered
+     as a one-pixel sliver. Observing the container and calling resize()
+     fixes it at the source instead of guessing at a setTimeout. */
+  function watchSize(id, canvas, chart) {
+    const container = canvas.parentElement;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (!instances.has(id)) return;
+      const { width, height } = container.getBoundingClientRect();
+      if (width > 0 && height > 0) chart.resize();
+    });
+    observer.observe(container);
+    observers.set(id, observer);
+  }
+
+  function destroy(id) {
+    const observer = observers.get(id);
+    if (observer) { observer.disconnect(); observers.delete(id); }
+    const existing = instances.get(id);
+    if (existing) { existing.destroy(); instances.delete(id); }
+  }
+
+  function destroyAll() {
+    observers.forEach(o => o.disconnect());
+    observers.clear();
+    instances.forEach(c => c.destroy());
+    instances.clear();
+  }
+
+  /* Bucket keys arrive as ISO-ish strings; show only what distinguishes
+     them at the current granularity. */
+  function labelFor(bucket) {
+    if (!bucket) return '';
+    if (bucket.includes('T')) {
+      // "2026-09-03T14:00" -> "09/03 14:00"
+      const [date, time] = bucket.split('T');
+      return `${date.slice(5).replace('-', '/')} ${time}`;
     }
-  });
-}
+    // "2026-09-03" -> "09/03"
+    const parts = bucket.split('-');
+    return parts.length === 3 ? `${parts[1]}/${parts[2]}` : bucket;
+  }
 
-// ─── LATENCY OVER TIME (line) ────────────────────────────────
-function initLatencyChart(data) {
-  _applyDefaults();
-  const ctx = document.getElementById('chart-latency');
-  if (!ctx) return;
+  /* ---------- specific charts ---------- */
 
-  _charts.latency = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: data.map(d => d.date.slice(5)),
-      datasets: [{
-        label: 'Avg Latency (ms)',
-        data: data.map(d => d.avg_latency_ms),
-        borderColor: '#f59e0b',
-        backgroundColor: 'rgba(245,158,11,0.08)',
-        borderWidth: 2,
-        pointRadius: 3,
-        pointBackgroundColor: '#f59e0b',
-        pointBorderWidth: 0,
-        pointHoverRadius: 6,
-        fill: true,
-        tension: 0.35,
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { grid: { display: false }, ticks: { maxRotation: 0 } },
-        y: {
-          grid: { color: 'rgba(255,255,255,0.04)' },
-          ticks: { callback: v => v + 'ms' },
-        }
-      }
+  function traffic(id, points, mode) {
+    const labels = points.map(p => labelFor(p.bucket));
+    const opts = baseOptions();
+    let datasets;
+
+    if (mode === 'cost') {
+      datasets = [
+        { label: 'Baseline (no proxy)', data: points.map(p => p.baseline_usd),
+          borderColor: cssVar('--text-3'), backgroundColor: alpha(cssVar('--text-3'), .08),
+          borderDash: [5, 4], fill: true, tension: .3, pointRadius: 0, borderWidth: 1.5 },
+        { label: 'Actual spend', data: points.map(p => p.cost_usd),
+          borderColor: cssVar('--c3'), backgroundColor: alpha(cssVar('--c3'), .18),
+          fill: true, tension: .3, pointRadius: 0, borderWidth: 2 },
+      ];
+      opts.plugins.tooltip.callbacks = { label: (c) => `${c.dataset.label}: ${UI.usd(c.parsed.y)}` };
+    } else if (mode === 'latency') {
+      datasets = [{
+        label: 'Avg latency', data: points.map(p => p.avg_latency_ms),
+        borderColor: cssVar('--c4'), backgroundColor: alpha(cssVar('--c4'), .15),
+        fill: true, tension: .3, pointRadius: 0, borderWidth: 2,
+      }];
+      opts.plugins.tooltip.callbacks = { label: (c) => `${c.dataset.label}: ${UI.ms(c.parsed.y)}` };
+    } else if (mode === 'tokens') {
+      datasets = [{
+        label: 'Tokens', data: points.map(p => p.tokens),
+        backgroundColor: alpha(cssVar('--c2'), .75), borderRadius: 3, borderWidth: 0,
+      }];
+      return mount(id, { type: 'bar', data: { labels, datasets }, options: opts });
+    } else {
+      datasets = [
+        { label: 'Cache hits', data: points.map(p => p.cache_hits),
+          backgroundColor: alpha(cssVar('--c2'), .85), borderRadius: 3, stack: 's' },
+        { label: 'Upstream calls', data: points.map(p => p.cache_misses),
+          backgroundColor: alpha(cssVar('--c1'), .85), borderRadius: 3, stack: 's' },
+      ];
+      opts.scales.y.stacked = true;
+      opts.scales.x.stacked = true;
+      return mount(id, { type: 'bar', data: { labels, datasets }, options: opts });
     }
-  });
-}
 
-// ─── COST OVER TIME (line + area) ────────────────────────────
-function initCostChart(data) {
-  _applyDefaults();
-  const ctx = document.getElementById('chart-cost');
-  if (!ctx) return;
+    return mount(id, { type: 'line', data: { labels, datasets }, options: opts });
+  }
 
-  _charts.cost = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: data.map(d => d.date.slice(5)),
-      datasets: [{
-        label: 'Daily Cost ($)',
-        data: data.map(d => d.total_cost),
-        borderColor: '#3b82f6',
-        backgroundColor: 'rgba(59,130,246,0.08)',
-        borderWidth: 2,
-        pointRadius: 3,
-        pointBackgroundColor: '#3b82f6',
-        pointBorderWidth: 0,
-        pointHoverRadius: 6,
-        fill: true,
-        tension: 0.35,
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { grid: { display: false }, ticks: { maxRotation: 0 } },
-        y: {
-          grid: { color: 'rgba(255,255,255,0.04)' },
-          ticks: { callback: v => '$' + v },
-        }
-      }
-    }
-  });
-}
+  function donut(id, labels, values, { formatter } = {}) {
+    const colors = palette();
+    const opts = baseOptions();
+    delete opts.scales;
+    opts.cutout = '62%';
+    opts.plugins.tooltip.callbacks = {
+      label: (c) => {
+        const total = c.dataset.data.reduce((a, b) => a + b, 0) || 1;
+        const shown = formatter ? formatter(c.parsed) : UI.compact(c.parsed);
+        return ` ${c.label}: ${shown} (${(c.parsed / total * 100).toFixed(1)}%)`;
+      },
+    };
+    return mount(id, {
+      type: 'doughnut',
+      data: {
+        labels,
+        datasets: [{
+          data: values,
+          backgroundColor: labels.map((_, i) => colors[i % colors.length]),
+          borderColor: cssVar('--surface'),
+          borderWidth: 2, hoverOffset: 6,
+        }],
+      },
+      options: opts,
+    });
+  }
 
-// ─── HIT RATE OVER TIME (line) ───────────────────────────────
-function initHitRateChart(data) {
-  _applyDefaults();
-  const ctx = document.getElementById('chart-hitrate');
-  if (!ctx) return;
+  function bars(id, labels, values, { label = '', horizontal = false, color = '--c1', formatter } = {}) {
+    const opts = baseOptions();
+    opts.indexAxis = horizontal ? 'y' : 'x';
+    opts.plugins.legend.display = false;
+    if (formatter) opts.plugins.tooltip.callbacks = { label: (c) => ` ${formatter(horizontal ? c.parsed.x : c.parsed.y)}` };
+    return mount(id, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          label, data: values,
+          backgroundColor: alpha(cssVar(color), .8),
+          borderRadius: 4, borderWidth: 0, maxBarThickness: 34,
+        }],
+      },
+      options: opts,
+    });
+  }
 
-  const hitRates = data.map(d => +((d.cache_hits / d.total_requests) * 100).toFixed(1));
+  function spend(id, points) {
+    const opts = baseOptions();
+    opts.plugins.tooltip.callbacks = { label: (c) => `${c.dataset.label}: ${UI.usd(c.parsed.y)}` };
+    return mount(id, {
+      type: 'line',
+      data: {
+        labels: points.map(p => labelFor(p.bucket)),
+        datasets: [
+          { label: 'Baseline — every call on the frontier model',
+            data: points.map(p => p.baseline_usd),
+            borderColor: cssVar('--text-3'), backgroundColor: alpha(cssVar('--text-3'), .10),
+            borderDash: [6, 4], fill: true, tension: .28, pointRadius: 0, borderWidth: 1.5 },
+          { label: 'Actual spend with AegisProxy',
+            data: points.map(p => p.actual_usd),
+            borderColor: cssVar('--c2'), backgroundColor: alpha(cssVar('--c2'), .22),
+            fill: true, tension: .28, pointRadius: 0, borderWidth: 2.2 },
+        ],
+      },
+      options: opts,
+    });
+  }
 
-  _charts.hitrate = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: data.map(d => d.date.slice(5)),
-      datasets: [{
-        label: 'Hit Rate (%)',
-        data: hitRates,
-        borderColor: '#22c55e',
-        backgroundColor: 'rgba(34,197,94,0.08)',
-        borderWidth: 2,
-        pointRadius: 3,
-        pointBackgroundColor: '#22c55e',
-        pointBorderWidth: 0,
-        pointHoverRadius: 6,
-        fill: true,
-        tension: 0.35,
-      }]
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { grid: { display: false }, ticks: { maxRotation: 0 } },
-        y: {
-          grid: { color: 'rgba(255,255,255,0.04)' },
-          ticks: { callback: v => v + '%' },
-          min: 0,
-          max: 100,
-        }
-      }
-    }
-  });
-}
+  function spark(id, values, color = '--c1') {
+    const canvas = document.getElementById(id);
+    if (!canvas || typeof Chart === 'undefined' || !values || values.length < 2) return null;
+    return mount(id, {
+      type: 'line',
+      data: {
+        labels: values.map((_, i) => i),
+        datasets: [{
+          data: values,
+          borderColor: cssVar(color),
+          backgroundColor: alpha(cssVar(color), .16),
+          fill: true, tension: .35, pointRadius: 0, borderWidth: 1.6,
+        }],
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        scales: { x: { display: false }, y: { display: false } },
+        animation: false,
+      },
+    });
+  }
 
-// ─── DESTROY ALL CHARTS ──────────────────────────────────────
-function destroyAllCharts() {
-  Object.values(_charts).forEach(c => {
-    if (c && typeof c.destroy === 'function') c.destroy();
-  });
-  Object.keys(_charts).forEach(k => delete _charts[k]);
-}
+  return { mount, destroy, destroyAll, traffic, donut, bars, spend, spark,
+           labelFor, palette, cssVar, alpha };
+})();

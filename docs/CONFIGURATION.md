@@ -151,6 +151,112 @@ OpenTelemetry tracing is opt-in. The SDK is always installed; tracing is a no-op
 
 ---
 
+## Intelligent Router (v2)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `ROUTER_ML_ENABLED` | `true` | Use the trained classifier. When false — or when no artifact is present — routing falls back to the keyword engine in `routing_rules.yaml`. |
+| `ROUTER_MODEL_PATH` | `./data/models/router.npz` | Trained artifact. Baked into the image at `/app/models/router.npz`. |
+| `ROUTER_METRICS_PATH` | `./data/models/router_metrics.json` | Evaluation report rendered on the dashboard model card. |
+| `ROUTER_LONG_CONTEXT_TOKENS` | `4000` | Token count above which a "simple" verdict is lifted to `balanced`. |
+| `ROUTER_LOG_DECISIONS` | `true` | Write every decision to the `router_events` ledger. |
+
+### Contextual bandit
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `ROUTER_BANDIT_ENABLED` | `true` | Let LinUCB choose among the tier's candidates and keep learning from realised cost, latency and feedback. |
+| `ROUTER_BANDIT_PATH` | `./data/models/bandit.npz` | Learned per-arm weights. Lives in the data volume, not the image. |
+| `ROUTER_BANDIT_ALPHA` | `0.35` | Exploration strength. Higher explores more; `0` is pure exploitation. |
+| `ROUTER_BANDIT_SAVE_EVERY` | `25` | Persist weights every N observations. |
+
+Turning the bandit off does not change what "good" means — the same reward function is
+evaluated deterministically instead.
+
+### Catalog and policy
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `MODEL_CATALOG_PATH` | `config/model_catalog.yaml` | Models, pricing, tiers, capabilities and the routing policy. |
+| `ROUTING_RULES_PATH` | `config/routing_rules.yaml` | Keyword fallback engine. |
+
+**Most routing behaviour is tuned in the catalog, not the environment** — thresholds,
+per-category difficulty priors, safety escalation patterns and reward weights all live
+there, and `POST /v1/router/reload` picks up changes without a restart. See
+[ROUTING.md](ROUTING.md).
+
+---
+
+## Vector Index (v2)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `VECTOR_INDEX_KIND` | `auto` | `flat` (exact), `hnsw` (graph), or `auto` to promote past the threshold. |
+| `VECTOR_HNSW_THRESHOLD` | `50000` | Vector count at which `auto` rebuilds as HNSW. |
+| `VECTOR_HNSW_M` | `32` | HNSW graph degree. Higher = better recall, more memory. |
+| `VECTOR_HNSW_EF_SEARCH` | `64` | Search breadth. Higher = better recall, slower queries. |
+| `CACHE_SWEEP_INTERVAL_SECONDS` | `300` | How often expired pointers are reclaimed and the index persisted. |
+| `CACHE_MAX_ENTRIES` | `50000` | Advisory ceiling for capacity planning. |
+
+Exact scan is the right choice while the corpus is small and quietly becomes the latency
+floor once it isn't; `auto` handles the transition.
+
+---
+
+## Security & Multi-tenancy (v2)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `ADMIN_API_KEY` | *(unset)* | **Set this before exposing a deployment.** One key gates both the control plane (writes) and the observability data (reads) - history and analytics carry redacted prompt text. `/health`, `/ready`, `/metrics` and the static console stay open so probes and the login prompt still work. |
+| `DASHBOARD_PUBLIC` | `false` | Allow unauthenticated reads even when an admin key is set. Only for deployments behind their own SSO proxy. |
+| `REQUIRE_AUTH` | `false` | Also require a valid tenant key on `/v1/chat/completions`. |
+| `REDACT_PII` | `true` | Redact emails, Luhn-checked cards, API keys, JWTs, AWS keys, SSNs, IPs and phone numbers before anything is persisted. |
+| `STORE_PROMPT_PREVIEWS` | `true` | Store a short redacted preview. `false` keeps metadata only. |
+| `CORS_ALLOW_ORIGINS` | `*` | Comma-separated allow-list. |
+| `DASHBOARD_ENABLED` | `true` | Serve the console at `/dashboard`. |
+| `HISTORY_RETENTION_DAYS` | `90` | Documented retention, enforced via `DELETE /v1/history`. |
+
+Tenant API keys are stored only as SHA-256 hashes and compared in constant time. Provision
+with `POST /v1/tenants`; the plaintext is returned exactly once.
+
+---
+
+## Governance (v2)
+
+`0` means unlimited everywhere.
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `DEFAULT_RPM_LIMIT` | `0` | Requests per minute for tenants with no explicit limit. |
+| `DEFAULT_TPM_LIMIT` | `0` | Tokens per minute. Enforced in two phases, because the true count is only known after the call: charged pre-flight against an estimate (prompt chars / 4 + `max_tokens`, or 600 when unset), then reconciled against real usage. Reconciliation only ever charges *more* - refunding an over-estimate would let a caller declare a huge `max_tokens` and stop early to evade the limit. |
+| `DEFAULT_DAILY_BUDGET_USD` | `0` | Daily spend cap. |
+| `DEFAULT_MONTHLY_BUDGET_USD` | `0` | Monthly spend cap. |
+| `BUDGET_ENFORCEMENT` | `true` | Return `402` when a tenant is over its cap. A warning band fires at 80%. |
+
+### Circuit breaker
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `BREAKER_ENABLED` | `true` | Skip failing providers at routing time. |
+| `BREAKER_FAILURE_THRESHOLD` | `5` | Consecutive failures before the circuit opens. |
+| `BREAKER_RESET_SECONDS` | `60` | How long it stays open before admitting a probe. |
+| `BREAKER_HALF_OPEN_PROBES` | `2` | Probes allowed while half-open. |
+
+The breaker is consulted when candidates are filtered, so a dead provider costs zero request
+latency rather than a full timeout on every call.
+
+---
+
+## Observability (v2)
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `METRICS_ENABLED` | `true` | Prometheus exposition at `/metrics`. |
+| `LOG_JSON` | `true` | JSON logs. `false` gives coloured console output for local work. |
+| `ADAPTIVE_THRESHOLD_INTERVAL_SECONDS` | `900` | How often the cache threshold is re-evaluated. |
+
+---
+
 ## Example `.env` File
 
 ```bash

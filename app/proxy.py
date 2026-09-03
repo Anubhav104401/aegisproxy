@@ -16,6 +16,7 @@ Public API:
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import uuid
@@ -33,6 +34,10 @@ from app.models import ChatCompletionRequest
 
 # Silence LiteLLM's default verbose logging; AegisProxy uses structlog
 litellm.suppress_debug_info = True
+
+# Only override the endpoint when it actually differs from OpenAI's own, so
+# a default configuration never sends an unnecessary api_base to LiteLLM.
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 
 logger = structlog.get_logger()
 
@@ -197,13 +202,18 @@ class ProxyClient:
       near-duplicate queries; this layer catches byte-identical repeats
     """
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, catalog=None, breaker=None) -> None:
         self.settings = settings
+        self.catalog = catalog
+        self.breaker = breaker
         self._configure_environment(settings)
 
         # ── Build the Router model list + fallback chains ────────────────
-        model_list = self._build_model_list(settings)
-        fallbacks = self._build_fallback_map(settings)
+        # When a catalog is supplied it is authoritative: adding a model to
+        # config/model_catalog.yaml registers it here too, so the router can
+        # never select a model the Router has no deployment for.
+        model_list = self._build_model_list(settings, catalog)
+        fallbacks = self._build_fallback_map(settings, catalog)
 
         self.router = Router(
             model_list=model_list,
@@ -228,7 +238,7 @@ class ProxyClient:
     # ── Static builders ──────────────────────────────────────────────────
 
     @staticmethod
-    def _build_model_list(settings: Settings) -> list[dict]:
+    def _build_model_list(settings: Settings, catalog=None) -> list[dict]:
         """Build the LiteLLM Router deployment list from available credentials.
 
         Each entry maps a logical model_name (e.g. "simple-tier", "gpt-4o")
@@ -238,11 +248,47 @@ class ProxyClient:
         """
         entries: list[dict] = []
 
-        def add(model_name: str, litellm_model: str, api_key: str | None = None) -> None:
+        # A custom OpenAI base URL is a real deployment need - Azure OpenAI, a
+        # corporate gateway, a local vLLM server, another LiteLLM proxy - and
+        # OPENAI_BASE_URL was a documented setting that never reached the
+        # Router. Wiring it also makes the pipeline testable against a stub
+        # upstream without a paid provider.
+        openai_base = (settings.openai_base_url or "").strip()
+        custom_openai_base = (
+            openai_base if openai_base and openai_base != DEFAULT_OPENAI_BASE_URL else None
+        )
+
+        def add(model_name: str, litellm_model: str, api_key: str | None = None,
+                provider: str | None = None) -> None:
             params: dict = {"model": litellm_model}
             if api_key:
                 params["api_key"] = api_key
+            resolved = provider or (
+                litellm_model.split("/")[0] if "/" in litellm_model else "openai"
+            )
+            if resolved == "openai" and custom_openai_base:
+                params["api_base"] = custom_openai_base
             entries.append({"model_name": model_name, "litellm_params": params})
+
+        # ── Catalog-driven deployments (preferred) ──────────────────────
+        if catalog is not None:
+            key_by_provider = {
+                "openai": settings.openai_api_key,
+                "anthropic": settings.anthropic_api_key,
+                "gemini": settings.gemini_api_key,
+                "groq": settings.groq_api_key,
+                "mistral": settings.mistral_api_key,
+                "cohere": settings.cohere_api_key,
+                "xai": settings.xai_api_key,
+            }
+            for spec in catalog.available_models():
+                add(spec.id, spec.id, key_by_provider.get(spec.provider), spec.provider)
+                # Tier aliases give the Router a load-balanced pool per tier.
+                for tier in spec.tiers:
+                    add(f"{tier}-tier", spec.id,
+                        key_by_provider.get(spec.provider), spec.provider)
+            if entries:
+                return entries
 
         # ── Simple tier ─────
         if settings.openai_api_key:
@@ -276,7 +322,7 @@ class ProxyClient:
         return entries
 
     @staticmethod
-    def _build_fallback_map(settings: Settings) -> list[dict]:
+    def _build_fallback_map(settings: Settings, catalog=None) -> list[dict]:
         """Define explicit fallback chains for critical model groups.
 
         Format: [{"primary-model-name": ["fallback1", "fallback2"]}, ...]
@@ -284,6 +330,16 @@ class ProxyClient:
         num_retries exhaustion.
         """
         fallbacks: list[dict] = []
+
+        # ── Catalog-driven chains: same tier, different provider ────────
+        if catalog is not None:
+            catalog_fallbacks = [
+                {spec.id: chain}
+                for spec in catalog.available_models()
+                if (chain := catalog.fallback_chain(spec.id))
+            ]
+            if catalog_fallbacks:
+                return catalog_fallbacks
 
         # gpt-4o → claude → gemini
         gpt4o_fallbacks: list[str] = []
@@ -351,9 +407,39 @@ class ProxyClient:
 
     @staticmethod
     def _map_error(exc: Exception) -> UpstreamError:
-        """Map any LiteLLM / provider exception to UpstreamError."""
-        status = getattr(exc, "status_code", None) or 500
-        return UpstreamError(status_code=int(status), detail=str(exc))
+        """Map any LiteLLM / provider exception to an UpstreamError.
+
+        Most provider exceptions carry a ``status_code`` and pass straight
+        through.  The ones that do not are exactly the interesting failures -
+        LiteLLM's Router raises a bare exception when every deployment for a
+        model group is in cooldown, and a timeout surfaces with no status at
+        all.  Defaulting those to 500 tells the caller "we broke", when the
+        truth is "upstream is unavailable, retry shortly" (503) or "upstream
+        was too slow" (504).  Clients retry on 503/504 and page on 500, so
+        the distinction decides whether a provider outage wakes someone up.
+        """
+        status = getattr(exc, "status_code", None)
+        if status:
+            return UpstreamError(status_code=int(status), detail=str(exc))
+
+        message = str(exc)
+        lowered = message.lower()
+
+        if "no deployments available" in lowered or "cooldown" in lowered:
+            return UpstreamError(
+                status_code=503,
+                detail=(
+                    "All upstream deployments for this model are unavailable "
+                    "(every candidate is in cooldown after repeated failures). "
+                    f"Retry shortly. Upstream detail: {message}"
+                ),
+            )
+        if isinstance(exc, (TimeoutError, asyncio.TimeoutError)) or "timeout" in lowered:
+            return UpstreamError(status_code=504, detail=f"Upstream timed out: {message}")
+        if "api key" in lowered or "unauthor" in lowered or "authentication" in lowered:
+            return UpstreamError(status_code=401, detail=f"Upstream rejected credentials: {message}")
+
+        return UpstreamError(status_code=500, detail=message)
 
     def _resolve_model(self, model_name: str) -> str:
         """Resolve a model name for the Router.

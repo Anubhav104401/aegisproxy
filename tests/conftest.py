@@ -111,17 +111,61 @@ def mock_redis() -> AsyncMock:
     return redis
 
 
+# Everything the request path reads off app.state. Listed explicitly so the
+# fixture can clear it: `app` is a module-level singleton, and any suite that
+# runs it under a real lifespan (test_e2e, test_integration) leaves real
+# objects behind - a live catalog, a real rate limiter, a populated breaker.
+# Overriding only four attributes left the rest of that state in place, which
+# is how these tests passed in isolation and failed in a full run.
+_APP_STATE_KEYS = (
+    "proxy_client", "settings", "cache", "router", "embedder", "vector_store",
+    "catalog", "breaker", "budget_guard", "rate_limiter", "threshold_manager",
+    "redis", "maintenance", "replica",
+)
+
+
+def _clear_app_state() -> None:
+    """Remove every known attribute from the shared app's state.
+
+    Starlette's ``State`` keeps its values in an internal ``_state`` dict, not
+    in ``__dict__`` — popping from ``__dict__`` looks right and silently does
+    nothing. ``delattr`` goes through ``State.__delattr__``, which is the only
+    thing that actually clears it.
+    """
+    for key in _APP_STATE_KEYS:
+        try:
+            delattr(app.state, key)
+        except (AttributeError, KeyError):
+            pass
+
+
 @pytest.fixture
 def test_client(
-    mock_proxy_client: AsyncMock, mock_cache: AsyncMock, mock_router: MagicMock, test_settings: Settings
+    mock_proxy_client: AsyncMock, mock_cache: AsyncMock, mock_router: MagicMock,
+    test_settings: Settings,
 ) -> TestClient:
-    """Return a FastAPI TestClient with mocked proxy, cache, and router."""
+    """A TestClient with mocked proxy, cache and router, and nothing else.
+
+    State is cleared before and after, so these tests neither inherit real
+    objects from a live-lifespan suite nor leak mocks into one.
+    """
+    _clear_app_state()
+
     app.state.proxy_client = mock_proxy_client
     app.state.settings = test_settings
     app.state.cache = mock_cache
     app.state.router = mock_router
 
-    return TestClient(app, raise_server_exceptions=False)
+    # The catalog is a process-global for cost lookups; a live suite may have
+    # registered its own, which would silently reprice these assertions.
+    from app import costs
+    previous_catalog = costs._catalog
+    costs.set_catalog(None)
+
+    yield TestClient(app, raise_server_exceptions=False)
+
+    costs.set_catalog(previous_catalog)
+    _clear_app_state()
 
 
 @pytest.fixture

@@ -31,16 +31,21 @@ class TestVectorStore:
         assert results == []
 
     def test_add_and_search(self):
-        """Adding a vector and searching for it returns a match."""
+        """Adding a vector and searching for it returns its vector id.
+
+        ``search`` returns stable vector ids, not cache keys: positions
+        shift when entries are deleted, ids do not. The pointer database
+        maps the id back to its cache key.
+        """
         store = VectorStore(dimension=384, index_path="/tmp/test_faiss.index")
         vector = np.random.randn(384).astype(np.float32)
         vector /= np.linalg.norm(vector)
 
-        store.add(vector, "key1")
+        vector_id = store.add(vector, "key1")
         results = store.search(vector, k=1)
 
         assert len(results) == 1
-        assert results[0][0] == "key1"
+        assert results[0][0] == vector_id
         assert results[0][1] > 0.99  # same vector → similarity ~1.0
 
     def test_search_returns_most_similar(self):
@@ -53,12 +58,12 @@ class TestVectorStore:
         v2 = np.random.randn(384).astype(np.float32)
         v2 /= np.linalg.norm(v2)
 
-        store.add(v1, "key_v1")
+        id1 = store.add(v1, "key_v1")
         store.add(v2, "key_v2")
 
-        # Search for v1 → should return key_v1 with highest similarity
+        # Search for v1 → should return v1's id with the highest similarity
         results = store.search(v1, k=1)
-        assert results[0][0] == "key_v1"
+        assert results[0][0] == id1
 
     def test_size_property(self):
         """Size property reflects the number of vectors added."""
@@ -80,6 +85,45 @@ class TestVectorStore:
 
         store.reset()
         assert store.size == 0
+
+
+    def test_remove_by_id_is_exact(self):
+        """remove() deletes exactly one vector and leaves the rest intact."""
+        store = VectorStore(dimension=384, index_path="/tmp/test_faiss_rm.index")
+        vectors = []
+        ids = []
+        for i in range(5):
+            v = np.random.randn(384).astype(np.float32)
+            v /= np.linalg.norm(v)
+            vectors.append(v)
+            ids.append(store.add(v, f"rm_key_{i}"))
+
+        assert store.size == 5
+        assert store.remove(ids[2]) is True
+        assert store.size == 4
+
+        # The removed vector is gone; the survivors keep their original ids.
+        assert all(vid != ids[2] for vid, _ in store.search(vectors[2], k=4))
+        assert store.search(vectors[0], k=1)[0][0] == ids[0]
+
+    def test_remove_unknown_id_is_noop(self):
+        """Removing an id that was never added is a no-op, not an error."""
+        store = VectorStore(dimension=384, index_path="/tmp/test_faiss_rm2.index")
+        v = np.random.randn(384).astype(np.float32)
+        v /= np.linalg.norm(v)
+        store.add(v, "only")
+        assert store.remove(999999) is False
+        assert store.size == 1
+
+    def test_ids_are_never_reused(self):
+        """A deleted id is not handed out again, so stale ids cannot alias."""
+        store = VectorStore(dimension=384, index_path="/tmp/test_faiss_ids.index")
+        v = np.random.randn(384).astype(np.float32)
+        v /= np.linalg.norm(v)
+        first = store.add(v, "reuse_a")
+        store.remove(first)
+        second = store.add(v, "reuse_b")
+        assert second != first
 
     def test_concurrent_writes_no_corruption(self):
         """10 simultaneous writes don't corrupt the FAISS index."""

@@ -1,40 +1,74 @@
-# ═══════════════════════════════════════════════════════════════════════
-#  AegisProxy — Docker Compose (Production-Ready)
-# ═══════════════════════════════════════════════════════════════════════
+# =====================================================================
+#  AegisProxy - Docker Compose
+# =====================================================================
+#  Docker is the supported way to run this project.
+#
+#    cp .env.example .env      # add at least one provider API key
+#    docker compose up --build
+#    open http://localhost:8000/dashboard
+#
+#  The first build trains the router model and bakes the embedding
+#  weights into the image, so it takes a few minutes. Subsequent builds
+#  reuse those layers.
+# =====================================================================
 
 services:
   app:
-    build: .
+    build:
+      context: .
+      target: runtime
+    image: aegisproxy:2.0.0
     ports:
       - "${PORT:-8000}:8000"
     env_file:
       - .env
     environment:
+      # Compose-internal service names override whatever .env says about
+      # host addresses, so the same .env works locally and in a container.
       - REDIS_URL=redis://redis:6379
       - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - LOG_JSON=true
+      # Bare names pass a variable through from the shell when it is set,
+      # and leave it alone when it is not - so `ADMIN_API_KEY=... docker
+      # compose up` does what it looks like it does, without an unset shell
+      # variable clobbering the value in .env.
+      - ADMIN_API_KEY
+      - REQUIRE_AUTH
+      - DASHBOARD_PUBLIC
+      - TEST_MODE
+      - LOG_LEVEL
     depends_on:
       redis:
         condition: service_healthy
     volumes:
+      # Durable state: SQLite (history, pointers, tenants), the ANN index,
+      # and the bandit's learned weights.
       - app-data:/app/data
+      # Hugging Face cache - already populated in the image; the volume
+      # keeps it out of the container's writable layer.
       - model-cache:/home/appuser/.cache
     restart: unless-stopped
+    stop_grace_period: 20s
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 30s
       timeout: 10s
-      start_period: 60s
+      start_period: 45s
       retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 2G
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "6379:6379"
     command: >
       redis-server
       --maxmemory 512mb
       --maxmemory-policy allkeys-lru
       --appendonly yes
+      --appendfsync everysec
     volumes:
       - redis-data:/data
     restart: unless-stopped
@@ -43,6 +77,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 640M
 
 volumes:
   app-data:

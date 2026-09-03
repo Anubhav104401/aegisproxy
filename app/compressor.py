@@ -148,6 +148,12 @@ async def compress_context_with_metadata(
     turns_summarized    : int    — number of turns that were replaced
     summary_model       : str    — model used for summarisation
     savings_pct         : float  — percentage token reduction (0–100)
+    summary_prompt_tokens     : int — tokens the summarisation call consumed
+    summary_completion_tokens : int — tokens the summarisation call produced
+
+    The last two matter: compression trades an extra LLM call for a smaller
+    prompt, and without the cost of that call you cannot tell whether the
+    trade was worth making. On a cheap primary model it frequently is not.
     """
     original_tokens = count_tokens(messages, model)
     _noop_meta = {
@@ -158,6 +164,8 @@ async def compress_context_with_metadata(
         "turns_summarized": 0,
         "summary_model": settings.compress_summary_model,
         "savings_pct": 0.0,
+        "summary_prompt_tokens": 0,
+        "summary_completion_tokens": 0,
     }
 
     # Gate 1: token threshold
@@ -185,6 +193,11 @@ async def compress_context_with_metadata(
             model=settings.compress_summary_model,
         )
         summary_text = summary_response["choices"][0]["message"]["content"]
+        summary_usage = (
+            summary_response.get("compression_metadata")
+            or summary_response.get("usage")
+            or {}
+        )
 
         summary_message = {
             "role": "user",
@@ -213,6 +226,8 @@ async def compress_context_with_metadata(
             "turns_summarized": len(turns_to_summarize),
             "summary_model": settings.compress_summary_model,
             "savings_pct": savings_pct,
+            "summary_prompt_tokens": int(summary_usage.get("prompt_tokens") or 0),
+            "summary_completion_tokens": int(summary_usage.get("completion_tokens") or 0),
         }
         return compressed, meta
 

@@ -6,6 +6,208 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [v2.0.0] — 2026-09-03
+
+The router stops being a keyword list and becomes a trained model. Everything else
+in this release exists to support that decision, observe it, or govern it.
+
+### Added — Machine-learned routing
+
+- **`app/ml/`** — a full ML subsystem replacing the rule-based classifier:
+  - `features.py`: 32 hand-crafted structural features (length, code density, reasoning
+    markers, constraint count, lexical diversity, character entropy, conversation shape).
+  - `linear.py`: NumPy-native multinomial logistic regression with AdamW (decoupled weight
+    decay), inverse-frequency class weights, label smoothing, early stopping, and
+    post-hoc temperature calibration (Guo et al., 2017).
+  - `classifier.py`: composite model — MiniLM embedding ⊕ structural features → complexity
+    head + 8-class task-category head, plus a kNN exemplar set for explainability.
+  - `bandit.py`: disjoint LinUCB (Li et al., WWW 2010) with Sherman-Morrison rank-1
+    updates, an optional Thompson-sampling head, and a Johnson–Lindenstrauss context
+    projection.
+  - `train.py`: seeded, stratified training pipeline that also scores the keyword baseline
+    on the same split for a like-for-like comparison.
+- **`app/ml_router.py`** — the routing brain: override → classify → difficulty score → tier
+  → confidence gate → safety escalation → candidate filter → bandit selection, with the
+  full rationale attached to every decision.
+- **`app/catalog.py` + `config/model_catalog.yaml`** — models, pricing, tiers, capabilities
+  and the routing policy in one editable file. Adding a provider is a YAML edit.
+- **Three-tier routing** (`simple` / `balanced` / `complex`) driven by a continuous
+  difficulty score rather than the binary classifier, so the middle tier sees real traffic.
+- **Online learning**: realised cost, latency and `POST /v1/feedback` scores update the
+  bandit's per-arm estimates continuously.
+- **Model training at image build time**, so routing quality is a reproducible property of
+  the build and identical across replicas.
+
+Measured on a held-out stratified split: **99.3% complexity accuracy** (vs 93.4% for the
+keyword baseline, **+5.9 points**), **ECE 0.0058**, 99.3% category accuracy, ~1–6 ms
+decision latency.
+
+### Added — Storage
+
+- **History database** — one row per request with the routing decision, economics,
+  performance, cache outcome and result. Powers the console, the CSV export, the budget
+  ledger and router retraining.
+- **Pointer database** — authoritative cache-key → vector-id → payload registry with TTL,
+  hit counts, realised savings, tenant and state. Replaces the `.idmap` JSON side-car.
+- Tenants, feedback, router-event and provider-health tables; lazy per-path schema
+  creation so every entry point works standalone.
+
+### Added — Enterprise controls
+
+- API keys (SHA-256 hashed, constant-time compared) and multi-tenancy.
+- Per-tenant daily/monthly budgets with a warning band and a hard `402`.
+- Redis token-bucket rate limiting (atomic via Lua) with an in-process fallback.
+- Per-provider circuit breakers consulted at routing time.
+- PII redaction (emails, Luhn-checked cards, API keys, JWTs, AWS keys, SSNs, IPs, phones).
+- Prometheus `/metrics`, `/ready`, correlation ids on every response.
+
+### Added — Console
+
+Complete rewrite of `docs/dashboard/`. Eight live pages replacing the mock-data prototype:
+Overview, Live Traffic, History, Router IQ, Cache & Pointers, Cost & Budgets, System,
+Settings. Includes a routing playground (dry-run, nothing billed), per-request drill-down
+with kNN evidence and feedback buttons, a command palette, keyboard shortcuts, and
+first-class light/dark themes.
+
+### Changed
+
+- **Vector store**: `IndexFlatIP` → `IndexIDMap2`, with automatic HNSW promotion past a
+  configurable threshold, O(1) `remove_ids` deletes, and atomic index persistence.
+- **Semantic cache**: exact-match lookup before semantic, tenant-namespaced keys with
+  cross-tenant rejection, self-healing on orphaned vectors, scheduled TTL sweeps.
+- **Streaming is now instrumented** — usage, TTFT and cost are recorded when the stream
+  closes, including on client disconnect. Streamed traffic was previously invisible in
+  every cost and latency figure.
+- **Correlation ids are minted before the handler runs**, so the id in the response header
+  is the one the history row and router ledger reference.
+- **Docker is now the only supported deployment.** The virtualenv was removed; the image
+  pins the Python version, embedding weights and trained router together.
+- Redis is no longer published to the host by Compose — it is reachable only on the
+  Compose network.
+- Anthropic pricing corrected to first-party API list prices; catalog is now the primary
+  price source with the static table as fallback.
+
+### Added — maturity pass
+
+- **Versioned schema migrations** (`app/migrations.py`). `CREATE TABLE IF NOT EXISTS`
+  builds a schema but cannot evolve one - it silently does nothing when a table exists
+  with the wrong shape, so an upgrade over an existing database kept the old columns.
+  Migrations are numbered, forward-only, transactional per step, idempotent, and take a
+  backup before running. A fresh database is created at the baseline and migrated
+  forward, so the upgrade path is exercised on every install.
+- **Bandit warm-start** (`app/ml/replay.py`). A cold bandit re-explored from scratch on
+  every deploy. It now replays `router_events` (exact - the stored context vectors) and
+  falls back to `history` (intercept-only) for older rows, so a restart keeps what the
+  previous process learned. This also largely resolves bandit divergence across replicas:
+  each replays the same shared ledger.
+- **Credit-free integration suite** (`tests/test_integration.py`, `tests/stub_provider.py`).
+  A real OpenAI-compatible stub served over a real socket. LiteLLM connects to it and
+  cannot tell the difference, so the whole pipeline - routing, compression, cache, pointer
+  DB, history, metrics, streaming, failure handling - is verified end to end for free.
+  23 tests. The live suite still exists for provider-contract questions.
+- **HNSW promotion coverage** (`tests/test_vector_index.py`), 25 tests using a small
+  dimension and a low threshold to exercise the identical code path in under a second.
+- **Compression measurement** (`benchmarks/compression.py`). Compression was carried into
+  v2 unmeasured. Measured: 67% median token reduction and net-positive economics
+  (~2.1x return on the summarisation call) once each side is priced at its own model.
+- **Replica detection.** The gateway records itself against the database and warns when
+  it finds peers, because a second replica silently halves the semantic cache hit rate.
+  Reported under `deployment` in `/v1/analytics/health`.
+- **`OPENAI_BASE_URL` now reaches the LiteLLM Router.** It was a documented setting that
+  did nothing; wiring it enables Azure OpenAI, corporate gateways, local vLLM servers and
+  the stub upstream above.
+- `history.routed_model` records what the router chose, so a failover is a column
+  comparison rather than a substring search in `route_reason`.
+
+### Fixed — maturity pass
+
+- **FAISS cannot `remove_ids` on an HNSW index.** Deletes raised and were swallowed as a
+  warning, so cache eviction and TTL sweeps silently stopped reclaiming space at exactly
+  the corpus size the HNSW promotion exists to serve. Deletes are now tombstoned, filtered
+  from every search, and compacted away once they pass 20% of the corpus - and always
+  before `persist()`, so nothing tombstoned reaches disk.
+- **Exact-match cache hits never incremented the pointer hit count**, so every
+  exactly-repeated prompt looked like an entry that was stored and never reused - which is
+  precisely the population the cache page's reuse rate exists to identify as waste.
+- **`app/telemetry.py` bound the database path at import time**, so any later change to
+  `SQLITE_DB_PATH` was ignored: telemetry wrote to one file while `app/storage.py`
+  correctly followed the new one. Two writers, two files, rows that appeared to vanish.
+- **The live E2E fixture used `os.environ.setdefault`**, which loses to the runtime
+  image's own `SQLITE_DB_PATH`, so the app and the assertions read different databases.
+- **Mocked tests inherited real state from the live suite.** `app` is a module-level
+  singleton; any suite that runs it under a real lifespan leaves a live catalog, breaker
+  and rate limiter behind. Seventeen tests passed in isolation and failed in a full run.
+  The fixture now clears state before and after - and the first attempt at that popped
+  from `app.state.__dict__`, which Starlette's `State` does not use, so it silently did
+  nothing. `delattr` is required, and a test pins that.
+
+### Fixed — accuracy and access (post-review pass)
+
+- **Catalog pricing was materially wrong**, and pricing drives every cost and savings
+  figure the product reports. Verified against provider pages on 2026-09-03:
+  `gpt-4o` was listed at $5/$15 and is $2.50/$10 — and it is the savings baseline, so
+  every reported saving was inflated ~2x. `mistral-large` was 4x too high ($2/$6 vs
+  $0.50/$1.50). `gemini-1.5-pro` and `gemini-2.0-flash` are **retired** — the former
+  returned a live `404 NOT_FOUND`, and a dead model in a fallback chain burns a retry
+  before failing over to something that works; both replaced with the 2.5 series.
+  Every entry now carries `price_checked` / `price_source`, `groq/llama-3.3-70b` is
+  marked `unverified` (Groq no longer publishes a rate for it), and the dashboard flags
+  any figure resting on an unverified price.
+- **Savings could exceed 100%.** Compression savings were added to the numerator while
+  the tokens they removed were never in the baseline denominator, and were priced at a
+  hard-coded rate unrelated to the baseline model. A demo window read "102.5% saved".
+  The denominator now includes the compression stream and the rate comes from the
+  catalog.
+- **Observability data was readable with no credentials.** `ADMIN_API_KEY` gated writes
+  only, so anyone who could reach the port could read request history including redacted
+  prompt text. Reads are now gated by the same key; `/health`, `/ready`, `/metrics` and
+  the static console stay open, and the console prompts for the key on a 401.
+- **`TPM_LIMIT` was declared but never enforced** — a setting, a database column and an
+  API field that did nothing. Now charged pre-flight against an estimate and reconciled
+  against real usage, never refunded.
+- **`ADMIN_API_KEY=… docker compose up` silently did nothing** — Compose does not forward
+  shell variables that the file never references. Security-critical variables are now
+  passed through by name, without an unset shell variable clobbering `.env`.
+- Router accuracy claims re-framed against the benchmark's measured properties (median 7
+  words, max 13, no multi-turn prompts, 46% sharing 20 three-word prefixes). The lift over
+  the rule baseline is now presented as the durable figure; the caveat travels with the
+  number in the README, the routing docs and the dashboard model card.
+- A cost test that hard-coded `0.0125` encoded gpt-4o's old price and failed only when the
+  rate was corrected; it now derives the expectation from the rate table.
+
+### Fixed
+
+- **Vector id collision under concurrency.** Ids were derived from
+  `MAX(pointers.faiss_id)`, but the pointer row is written *after* the vector is indexed.
+  Two concurrent writers could receive the same id and alias one cache entry onto another.
+  Now an atomic SQLite sequence, seeded above any existing id on upgrade.
+- **LinUCB could not learn a context-free reward gap.** Without an intercept, `θ·x` averages
+  to zero for every arm under zero-mean contexts, so a uniformly better model was
+  indistinguishable from a uniformly worse one. The intercept now belongs to the bandit.
+- **Incompatible persisted bandit state 500'd every routed request.** A changed feature
+  layout is now detected on load and the state is discarded with a warning; bandit failures
+  degrade to the deterministic policy rather than failing the request.
+- **Provider exhaustion was reported as `500`.** LiteLLM raises a bare exception when every
+  deployment for a model group is in cooldown; that is now `503` (and timeouts `504`,
+  credential failures `401`), so clients retry instead of paging.
+- **`range` query parameter shadowed the `range()` builtin** in the analytics module,
+  making one endpoint fail at runtime. Now bound to `window` with `alias="range"`.
+- **Charts measured their container before layout settled**, rendering doughnuts as
+  slivers. Now observed with a `ResizeObserver`.
+- **Cost was attributed to the routed model, not the one that answered.** LiteLLM fails
+  over across providers transparently; pricing the call against the requested model
+  silently misprices every failover. `X-Model-Selected` keeps its meaning (what the router
+  chose) and a new `X-Model-Served` header reports what actually answered, which is what
+  the cost and the history row are now keyed to.
+- **`cache_result.embedding or embedding` raised on the cache-miss path.** `A or B`
+  evaluates a NumPy array's truthiness. The mocked cache returns `embedding=None`, so this
+  looked fine in tests and failed the moment a real encoder produced an array — every live
+  cache miss returned `500`. Found by running the gateway against a real provider.
+- Redis `INFO` failure no longer discards a successful cache key count.
+- Circuit-breaker time is now injectable, removing a sleep-based flaky test.
+
+---
+
 ## [v1.0.1] — 2026-04-10
 
 ### Fixed

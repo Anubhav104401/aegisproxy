@@ -41,11 +41,17 @@ uvicorn app.main:app --port 8001
 ModuleNotFoundError: No module named 'fastapi'
 ```
 
-**Fix:** Make sure your virtual environment is activated and dependencies are installed:
+**Fix:** You are running outside the container. AegisProxy is Docker-only - run the
+command inside it instead:
 
 ```bash
-source .venv/bin/activate
-pip install -r requirements.txt
+docker compose exec app python -m pytest tests/ -q
+```
+
+If the image itself is stale (a dependency was added), rebuild:
+
+```bash
+docker compose up -d --build
 ```
 
 ---

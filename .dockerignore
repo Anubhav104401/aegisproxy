@@ -46,9 +46,10 @@ build/
 # OS files
 .DS_Store
 
-# Test fixtures and benchmarks (not needed in production image)
+# Tests and fixtures are not needed in the runtime image.
+# benchmarks/ IS copied: prompts_labeled.json is the router's training set
+# and /v1/router/train reads it inside the container.
 tests/
-benchmarks/
 fixtures/
 
 # Documentation assets (large images)
@@ -57,3 +58,6 @@ docs/assets/
 # Logs
 *.log
 logs/
+
+Documentation/
+*.pdf

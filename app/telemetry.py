@@ -12,13 +12,41 @@ from typing import Any
 
 from app.config import get_settings
 
-DB_PATH = get_settings().sqlite_db_path
 _lock = threading.Lock()
+
+
+def _db_path() -> str:
+    """Resolve the database path on every use.
+
+    This was a module-level constant bound at import time, which meant any
+    later change to ``SQLITE_DB_PATH`` was silently ignored - telemetry kept
+    writing to whichever file happened to be configured when the module was
+    first imported, while :mod:`app.storage` correctly followed the new one.
+    Two writers, two files, and rows that appeared to vanish.
+
+    An explicit ``telemetry.DB_PATH = ...`` assignment still wins, because
+    that is a deliberate override (several tests redirect writes that way)
+    and honouring it costs nothing.
+    """
+    override = globals().get("DB_PATH")
+    return override if override else get_settings().sqlite_db_path
+
+
+def __getattr__(name: str) -> str:
+    """Resolve ``telemetry.DB_PATH`` from config when nobody has set it.
+
+    Module ``__getattr__`` only fires for names that are *not* already
+    globals, so an explicit assignment shadows this and takes precedence -
+    which is exactly the behaviour :func:`_db_path` relies on.
+    """
+    if name == "DB_PATH":
+        return get_settings().sqlite_db_path
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _ensure_db_dir() -> None:
     """Ensure the database directory exists."""
-    db_dir = Path(DB_PATH).parent
+    db_dir = Path(_db_path()).parent
     db_dir.mkdir(parents=True, exist_ok=True)
 
 
@@ -52,7 +80,7 @@ def init_db() -> None:
 def get_conn():
     """Context manager for SQLite connections."""
     _ensure_db_dir()
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(_db_path())
     conn.row_factory = sqlite3.Row
     try:
         yield conn

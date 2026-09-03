@@ -40,18 +40,30 @@ def e2e_client():
     Scope=module so the embedding model loads once and the cache persists
     across tests within this module (enabling cache hit tests).
     """
-    # Force settings for cost-optimized testing
-    os.environ.setdefault("TEST_MODE", "true")
-    os.environ.setdefault("SIMILARITY_THRESHOLD", "0.85")
-    os.environ.setdefault("SQLITE_DB_PATH", "./data/test_e2e_telemetry.db")
-    os.environ.setdefault("FAISS_INDEX_PATH", "./data/test_e2e_faiss.index")
+    # Force these, do not setdefault: the runtime image sets SQLITE_DB_PATH
+    # and FAISS_INDEX_PATH, so setdefault silently loses and the app writes
+    # to the real database while the test reads an empty one.
+    previous_env = {
+        key: os.environ.get(key)
+        for key in ("TEST_MODE", "SIMILARITY_THRESHOLD",
+                    "SQLITE_DB_PATH", "FAISS_INDEX_PATH", "ROUTER_BANDIT_PATH")
+    }
+    os.environ["TEST_MODE"] = "true"
+    os.environ["SIMILARITY_THRESHOLD"] = "0.85"
+    os.environ["SQLITE_DB_PATH"] = "./data/test_e2e_telemetry.db"
+    os.environ["FAISS_INDEX_PATH"] = "./data/test_e2e_faiss.index"
+    os.environ["ROUTER_BANDIT_PATH"] = "./data/test_e2e_bandit.npz"
 
     # Ensure data directory exists (SQLite can't create parent dirs)
     os.makedirs("./data", exist_ok=True)
 
-    # Clear cached settings so our env vars take effect
+    # Clear cached settings so our env vars take effect, and drop the
+    # per-path schema cache so the fresh database gets its tables.
     from app.config import get_settings
     get_settings.cache_clear()
+
+    from app import storage
+    storage._initialised_paths.clear()
 
     from app.main import app
     # Use lifespan context manager so embedder + FAISS + Redis are initialized
@@ -60,14 +72,21 @@ def e2e_client():
         client.delete("/v1/cache")
         yield client
 
-    # Cleanup: remove test database and index files
+    # Cleanup: remove test artifacts and restore the environment.
     get_settings.cache_clear()
-    for f in ["./data/test_e2e_telemetry.db", "./data/test_e2e_faiss.index", "./data/test_e2e_faiss.index.idmap"]:
+    storage._initialised_paths.clear()
+    for f in ["./data/test_e2e_telemetry.db", "./data/test_e2e_faiss.index",
+              "./data/test_e2e_faiss.index.idmap", "./data/test_e2e_bandit.npz"]:
         if os.path.exists(f):
             try:
                 os.remove(f)
             except OSError:
                 pass
+    for key, value in previous_env.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
 
 
 @pytest.fixture(scope="module")
@@ -162,7 +181,11 @@ class TestModelRouting:
         """Complex keyword prompt should be classified as complex tier."""
         resp = _chat_request(e2e_client, "Analyze binary search algorithm")
         assert resp.status_code == 200
-        assert resp.headers.get("x-model-tier") == "complex"
+        # v2 routes across three tiers: a prompt that is "complex" in the
+        # binary sense lands on `balanced` when it is short and
+        # single-constraint. What must not happen is it being served as
+        # `simple`.
+        assert resp.headers.get("x-model-tier") in {"balanced", "complex"}
         # In TEST_MODE, model should still be gpt-3.5-turbo (cheapest)
 
 
@@ -463,12 +486,12 @@ class TestHealthAndDashboard:
     """Verify health check and dashboard are accessible."""
 
     def test_health_check(self, e2e_client):
-        """GET /health returns 200 with version 1.0.0."""
+        """GET /health returns 200 with the current version."""
         resp = e2e_client.get("/health")
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "ok"
-        assert data["version"] == "1.0.0"
+        assert data["version"] == "2.0.0"
 
     def test_swagger_ui(self, e2e_client):
         """GET /docs should be accessible."""

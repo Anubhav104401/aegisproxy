@@ -46,24 +46,34 @@ Thank you for your interest in contributing to AegisProxy! Whether it's fixing a
    cd aegisproxy
    ```
 
-2. **Create a virtual environment:**
-
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate
-   ```
-
-3. **Install dependencies:**
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Set up environment variables:**
+2. **Set up environment variables:**
 
    ```bash
    cp .env.example .env
-   # Add your OPENAI_API_KEY (only needed for live testing, not unit tests)
+   # Add your OPENAI_API_KEY (only needed for live E2E tests, not unit tests)
+   ```
+
+3. **Build and start the stack:**
+
+   ```bash
+   docker compose up --build
+   ```
+
+   Development happens inside the container - there is no virtualenv in this
+   project. The image pins the Python version, the embedding weights and the
+   trained router artifact together, which is what makes a build reproducible.
+
+4. **Run commands against the running container:**
+
+   ```bash
+   docker compose exec app python -m pytest tests/ -q
+   docker compose exec app python -m ruff check app/ tests/
+   ```
+
+   To iterate on `app/` without rebuilding, mount your working copy:
+
+   ```bash
+   docker compose run --rm -v "$PWD:/src" -w /src app python -m pytest tests/ -q
    ```
 
 5. **Verify everything works:**

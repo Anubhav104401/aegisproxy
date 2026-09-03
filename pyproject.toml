@@ -15,3 +15,6 @@ select = ["E", "F", "I", "W"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = [
+    "integration: full-pipeline tests against the stub upstream (no credits needed)",
+]

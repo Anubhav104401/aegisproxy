@@ -3,520 +3,510 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="AegisProxy Dashboard – Real-time monitoring for LLM proxy, cache, and smart routing.">
-  <title>AegisProxy Dashboard</title>
+  <meta name="description" content="AegisProxy Console — live monitoring and control for the LLM gateway: ML routing, semantic cache, cost governance.">
+  <meta name="color-scheme" content="light dark">
+  <title>AegisProxy Console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <!-- ═══ BOOT SCREEN ═══ -->
-  <div id="boot-screen" class="boot-screen">
-    <div class="boot-logo"></div>
-    <div class="boot-text">Loading AegisProxy…</div>
-  </div>
 
-  <!-- ═══ MOBILE OVERLAY ═══ -->
-  <div id="mobile-overlay" class="mobile-overlay"></div>
+<!-- ═══ BOOT ═══ -->
+<div id="boot" class="boot">
+  <div class="boot-mark"></div>
+  <div class="boot-text">Connecting to AegisProxy…</div>
+</div>
 
-  <!-- ═══ DASHBOARD SHELL ═══ -->
-  <div class="dashboard">
+<div id="scrim" class="scrim" data-action="close-sidebar"></div>
 
-    <!-- ─── SIDEBAR ─── -->
-    <aside id="sidebar" class="sidebar">
-      <div class="sidebar-brand">
-        <div class="sidebar-brand-icon">AP</div>
-        <span class="sidebar-brand-text">AegisProxy</span>
-      </div>
+<div class="shell">
 
-      <nav class="sidebar-nav">
-        <div class="sidebar-section-label">Monitor</div>
-        <div class="nav-item active" data-page="overview">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-          <span class="nav-item-text">Overview</span>
-        </div>
-        <div class="nav-item" data-page="requests">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-          <span class="nav-item-text">Requests</span>
-        </div>
-        <div class="nav-item" data-page="cache">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-          <span class="nav-item-text">Cache</span>
-        </div>
-
-        <div class="sidebar-section-label">Intelligence</div>
-        <div class="nav-item" data-page="router">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          <span class="nav-item-text">Router</span>
-        </div>
-        <div class="nav-item" data-page="telemetry">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-          <span class="nav-item-text">Telemetry</span>
-        </div>
-
-        <div class="sidebar-section-label">System</div>
-        <div class="nav-item" data-page="settings">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-          <span class="nav-item-text">Settings</span>
-        </div>
-      </nav>
-
-      <div class="sidebar-footer">
-        <button id="sidebar-toggle" class="sidebar-toggle" data-action="toggle-sidebar" title="Collapse sidebar">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>
-        </button>
-      </div>
-    </aside>
-
-    <!-- ─── MAIN AREA ─── -->
-    <div class="main-area">
-
-      <!-- ─── HEADER ─── -->
-      <header class="header">
-        <div class="header-left">
-          <button class="mobile-menu-btn" data-action="toggle-sidebar">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
-          </button>
-          <h1 id="header-title" class="header-title">Overview</h1>
-        </div>
-        <div class="header-right">
-          <div class="time-range-group">
-            <button class="time-range-btn" data-range="1h">1H</button>
-            <button class="time-range-btn" data-range="6h">6H</button>
-            <button class="time-range-btn" data-range="24h">24H</button>
-            <button class="time-range-btn active" data-range="7d">7D</button>
-            <button class="time-range-btn" data-range="30d">30D</button>
-          </div>
-          <button id="simulate-btn" class="btn btn-primary btn-sm" data-action="simulate">⚡ Simulate</button>
-          <button id="live-refresh-btn" class="live-refresh-toggle" data-action="toggle-live-refresh" title="Auto-refresh every 10 seconds">
-            <span class="live-refresh-dot"></span>
-            <span class="live-refresh-label">Live</span>
-          </button>
-          <div id="conn-badge" class="connection-badge">
-            <span class="connection-dot"></span>
-            <span class="connection-label">Checking…</span>
-          </div>
-        </div>
-      </header>
-
-      <!-- ─── PAGE CONTAINER ─── -->
-      <div class="page-container">
-
-        <!-- ════════════════════════════════════════════ -->
-        <!--  OVERVIEW PAGE                              -->
-        <!-- ════════════════════════════════════════════ -->
-        <section id="page-overview" class="page active">
-          <div class="page-header">
-            <h2 class="page-title">Dashboard Overview</h2>
-            <p class="page-subtitle">Real-time metrics for your LLM proxy infrastructure</p>
-          </div>
-
-          <div class="metrics-grid">
-            <div class="metric-card">
-              <div class="metric-icon blue">📊</div>
-              <div class="metric-label">Total Requests</div>
-              <div class="metric-value" id="metric-total-requests">0</div>
-              <div class="metric-change up">↑ 12.4%</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-icon green">🎯</div>
-              <div class="metric-label">Cache Hit Rate</div>
-              <div class="metric-value" id="metric-hit-rate">0%</div>
-              <div class="metric-change up">↑ 3.2%</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-icon orange">⚡</div>
-              <div class="metric-label">Avg Latency</div>
-              <div class="metric-value" id="metric-avg-latency">0ms</div>
-              <div class="metric-change down">↓ 8.1%</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-icon purple">💰</div>
-              <div class="metric-label">Total Cost</div>
-              <div class="metric-value" id="metric-total-cost">$0</div>
-              <div class="metric-change up">↑ 5.7%</div>
-            </div>
-          </div>
-
-          <div class="charts-grid">
-            <div class="chart-card">
-              <div class="chart-card-header">
-                <div>
-                  <div class="chart-card-title">Requests Over Time</div>
-                  <div class="chart-card-subtitle">Daily request volume with cache breakdown</div>
-                </div>
-              </div>
-              <div class="chart-wrapper">
-                <canvas id="chart-requests"></canvas>
-              </div>
-            </div>
-            <div class="chart-card">
-              <div class="chart-card-header">
-                <div>
-                  <div class="chart-card-title">Model Distribution</div>
-                  <div class="chart-card-subtitle">Requests by LLM model</div>
-                </div>
-              </div>
-              <div class="chart-wrapper">
-                <canvas id="chart-models"></canvas>
-              </div>
-            </div>
-          </div>
-
-          <div class="table-card">
-            <div class="table-card-header">
-              <div class="table-card-title">Recent Requests</div>
-              <button class="btn btn-ghost btn-sm" data-page="requests" onclick="navigateTo('requests')">View All →</button>
-            </div>
-            <div class="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Request ID</th>
-                    <th>Time</th>
-                    <th>Model</th>
-                    <th>Latency</th>
-                    <th>Cost</th>
-                    <th>Cache</th>
-                  </tr>
-                </thead>
-                <tbody id="recent-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- ════════════════════════════════════════════ -->
-        <!--  REQUESTS PAGE                              -->
-        <!-- ════════════════════════════════════════════ -->
-        <section id="page-requests" class="page">
-          <div class="page-header flex justify-between items-center">
-            <div>
-              <h2 class="page-title">Request Log</h2>
-              <p class="page-subtitle">Browse and filter all proxied requests</p>
-            </div>
-            <button id="export-btn" class="btn btn-secondary btn-sm" data-action="export-csv">⬇ Export CSV</button>
-          </div>
-
-          <div class="filter-bar">
-            <input id="req-search" class="input" type="text" placeholder="Search by ID, model, or endpoint…">
-            <select id="filter-model" class="select-input">
-              <option value="">All Models</option>
-              <option value="gpt-4o">gpt-4o</option>
-              <option value="gpt-4o-mini">gpt-4o-mini</option>
-              <option value="claude-3.5-sonnet">claude-3.5-sonnet</option>
-              <option value="claude-3-haiku">claude-3-haiku</option>
-              <option value="gemini-1.5-pro">gemini-1.5-pro</option>
-              <option value="gemini-1.5-flash">gemini-1.5-flash</option>
-            </select>
-            <select id="filter-status" class="select-input">
-              <option value="">All Statuses</option>
-              <option value="HIT">Cache HIT</option>
-              <option value="MISS">Cache MISS</option>
-            </select>
-            <select id="cache-filter" class="select-input">
-              <option value="">All Cache</option>
-              <option value="hit">Hits Only</option>
-              <option value="miss">Misses Only</option>
-            </select>
-            <select id="tier-filter" class="select-input">
-              <option value="">All Tiers</option>
-              <option value="simple">Simple</option>
-              <option value="complex">Complex</option>
-            </select>
-          </div>
-
-          <div class="table-card">
-            <div class="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Request ID</th>
-                    <th>Time</th>
-                    <th>Model</th>
-                    <th>Endpoint</th>
-                    <th>Tokens (In/Out)</th>
-                    <th>Latency</th>
-                    <th>Cost</th>
-                    <th>Cache</th>
-                  </tr>
-                </thead>
-                <tbody id="req-tbody"></tbody>
-              </table>
-            </div>
-            <div class="pagination">
-              <span id="page-info" class="pagination-info">—</span>
-              <div class="pagination-buttons">
-                <button id="prev-page" class="btn btn-secondary btn-sm" disabled>← Prev</button>
-                <button id="next-page" class="btn btn-secondary btn-sm" disabled>Next →</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ════════════════════════════════════════════ -->
-        <!--  CACHE PAGE                                 -->
-        <!-- ════════════════════════════════════════════ -->
-        <section id="page-cache" class="page">
-          <div class="page-header flex justify-between items-center">
-            <div>
-              <h2 class="page-title">Cache Manager</h2>
-              <p class="page-subtitle">Semantic cache performance and entries</p>
-            </div>
-            <button id="clear-cache-btn" class="btn btn-danger btn-sm" data-action="clear-cache">🗑 Clear Cache</button>
-          </div>
-
-          <div class="metrics-grid">
-            <div class="metric-card">
-              <div class="metric-icon cyan">📦</div>
-              <div class="metric-label">Total Entries</div>
-              <div class="metric-value" id="cache-total-entries">—</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-icon blue">💾</div>
-              <div class="metric-label">Memory Usage</div>
-              <div class="metric-value" id="cache-memory">—</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-icon green">🎯</div>
-              <div class="metric-label">Hit Rate</div>
-              <div class="metric-value" id="cache-hit-rate">—</div>
-            </div>
-            <div class="metric-card">
-              <div class="metric-icon purple">📐</div>
-              <div class="metric-label">Avg Similarity</div>
-              <div class="metric-value" id="cache-avg-sim">—</div>
-            </div>
-          </div>
-
-          <div class="charts-grid">
-            <div class="chart-card">
-              <div class="chart-card-header">
-                <div>
-                  <div class="chart-card-title">Similarity Distribution</div>
-                  <div class="chart-card-subtitle">Cache entry similarity scores</div>
-                </div>
-              </div>
-              <div class="chart-wrapper">
-                <canvas id="chart-similarity"></canvas>
-              </div>
-            </div>
-          </div>
-
-          <div class="table-card">
-            <div class="table-card-header">
-              <div class="table-card-title">Cache Entries</div>
-              <span class="text-muted" style="font-size:0.78rem">Sorted by hit count</span>
-            </div>
-            <div class="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Key</th>
-                    <th>Prompt Preview</th>
-                    <th>Model</th>
-                    <th>Similarity</th>
-                    <th>Hits</th>
-                    <th>Size</th>
-                    <th>TTL</th>
-                  </tr>
-                </thead>
-                <tbody id="cache-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- ════════════════════════════════════════════ -->
-        <!--  ROUTER PAGE                                -->
-        <!-- ════════════════════════════════════════════ -->
-        <section id="page-router" class="page">
-          <div class="page-header">
-            <h2 class="page-title">Smart Router</h2>
-            <p class="page-subtitle">AI-powered request routing to optimal models</p>
-          </div>
-
-          <div class="accuracy-display">
-            <div class="progress-ring-container">
-              <svg class="progress-ring" width="128" height="128">
-                <circle class="progress-ring-bg" cx="64" cy="64" r="54"/>
-                <circle id="accuracy-ring-fill" class="progress-ring-fill" cx="64" cy="64" r="54"/>
-              </svg>
-              <div id="accuracy-ring-label" class="progress-ring-label">—</div>
-            </div>
-            <div class="accuracy-stats">
-              <div class="stat-inline">
-                <span class="stat-inline-label">Total Routed</span>
-                <span id="router-total-requests" class="stat-inline-value">—</span>
-              </div>
-              <div class="stat-inline">
-                <span class="stat-inline-label">Avg Accuracy</span>
-                <span id="router-avg-accuracy" class="stat-inline-value">—</span>
-              </div>
-              <div class="stat-inline">
-                <span class="stat-inline-label">Categories</span>
-                <span id="router-categories" class="stat-inline-value">—</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="charts-grid">
-            <div class="chart-card">
-              <div class="chart-card-header">
-                <div>
-                  <div class="chart-card-title">Model Assignment</div>
-                  <div class="chart-card-subtitle">Requests distributed by routed model</div>
-                </div>
-              </div>
-              <div class="chart-wrapper">
-                <canvas id="router-models-chart"></canvas>
-              </div>
-            </div>
-          </div>
-
-          <div class="table-card">
-            <div class="table-card-header">
-              <div class="table-card-title">Routing Categories</div>
-            </div>
-            <div class="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Category</th>
-                    <th>Assigned Model</th>
-                    <th>Requests</th>
-                    <th>Accuracy</th>
-                    <th>Avg Latency</th>
-                    <th>Avg Cost</th>
-                  </tr>
-                </thead>
-                <tbody id="router-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-
-        <!-- ════════════════════════════════════════════ -->
-        <!--  TELEMETRY PAGE                             -->
-        <!-- ════════════════════════════════════════════ -->
-        <section id="page-telemetry" class="page">
-          <div class="page-header">
-            <h2 class="page-title">Telemetry</h2>
-            <p class="page-subtitle">Cost, latency, and cache performance trends</p>
-          </div>
-
-          <div class="charts-grid">
-            <div class="chart-card">
-              <div class="chart-card-header">
-                <div>
-                  <div class="chart-card-title">Daily Cost</div>
-                  <div class="chart-card-subtitle">API spend over time</div>
-                </div>
-              </div>
-              <div class="chart-wrapper">
-                <canvas id="chart-cost"></canvas>
-              </div>
-            </div>
-            <div class="chart-card">
-              <div class="chart-card-header">
-                <div>
-                  <div class="chart-card-title">Average Latency</div>
-                  <div class="chart-card-subtitle">Response time trends</div>
-                </div>
-              </div>
-              <div class="chart-wrapper">
-                <canvas id="chart-latency"></canvas>
-              </div>
-            </div>
-          </div>
-
-          <div class="charts-grid" style="margin-top: 0">
-            <div class="chart-card">
-              <div class="chart-card-header">
-                <div>
-                  <div class="chart-card-title">Cache Hit Rate</div>
-                  <div class="chart-card-subtitle">Cache effectiveness over time</div>
-                </div>
-              </div>
-              <div class="chart-wrapper">
-                <canvas id="chart-hitrate"></canvas>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- ════════════════════════════════════════════ -->
-        <!--  SETTINGS PAGE                              -->
-        <!-- ════════════════════════════════════════════ -->
-        <section id="page-settings" class="page">
-          <div class="page-header">
-            <h2 class="page-title">Settings</h2>
-            <p class="page-subtitle">Configure your AegisProxy proxy</p>
-          </div>
-
-          <div class="settings-grid">
-            <div class="settings-section">
-              <div class="settings-section-title">API Configuration</div>
-              <div class="form-group">
-                <label class="form-label" for="setting-api-url">API Base URL</label>
-                <input id="setting-api-url" class="input" type="text" placeholder="http://localhost:8000">
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="setting-max-tokens">Max Tokens</label>
-                <input id="setting-max-tokens" class="input" type="number" placeholder="4096">
-              </div>
-            </div>
-
-            <div class="settings-section">
-              <div class="settings-section-title">Cache Settings</div>
-              <div class="form-group">
-                <label class="form-label" for="setting-cache-ttl">Default TTL (seconds)</label>
-                <input id="setting-cache-ttl" class="input" type="number" placeholder="3600">
-              </div>
-              <div class="form-group">
-                <label class="form-label" for="setting-similarity">Similarity Threshold</label>
-                <input id="setting-similarity" class="input" type="number" step="0.01" min="0" max="1" placeholder="0.92">
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-actions">
-            <button id="btn-save-settings" class="btn btn-primary" data-action="save-settings">💾 Save Settings</button>
-            <button class="btn btn-secondary" data-action="reset-settings">↺ Reset Defaults</button>
-          </div>
-        </section>
-
-      </div><!-- /page-container -->
-    </div><!-- /main-area -->
-  </div><!-- /dashboard -->
-
-  <!-- ═══ MODAL ═══ -->
-  <div id="confirm-modal" class="modal-overlay">
-    <div class="modal">
-      <div class="modal-header">
-        <span class="modal-title">Confirm Action</span>
-        <button class="modal-close" data-action="close-modal">✕</button>
-      </div>
-      <div class="modal-body">
-        <p>Are you sure you want to clear the semantic cache? This action cannot be undone and will remove all cached embeddings and responses.</p>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary btn-sm" data-action="cancel-modal">Cancel</button>
-        <button id="confirm-action" class="btn btn-danger btn-sm">Clear Cache</button>
+  <!-- ═══ SIDEBAR ═══ -->
+  <aside id="sidebar" class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">AP</div>
+      <div>
+        <div class="brand-name">AegisProxy</div>
+        <div class="brand-ver" id="brand-version">v—</div>
       </div>
     </div>
+
+    <nav class="nav">
+      <div class="nav-group">Observe</div>
+      <button class="nav-item active" data-page="overview">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+        <span>Overview</span>
+      </button>
+      <button class="nav-item" data-page="live">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+        <span>Live Traffic</span>
+        <span class="nav-badge" id="badge-live">0</span>
+      </button>
+      <button class="nav-item" data-page="history">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 106 5.3L3 8"/><path d="M12 7v5l4 2"/></svg>
+        <span>History</span>
+      </button>
+
+      <div class="nav-group">Optimise</div>
+      <button class="nav-item" data-page="router">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="12" r="3"/><path d="M9 6h4a2 2 0 012 2v2M9 18h4a2 2 0 002-2v-2"/></svg>
+        <span>Router IQ</span>
+        <span class="nav-badge" id="badge-router">—</span>
+      </button>
+      <button class="nav-item" data-page="cache">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+        <span>Cache &amp; Pointers</span>
+      </button>
+      <button class="nav-item" data-page="costs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+        <span>Cost &amp; Budgets</span>
+      </button>
+
+      <div class="nav-group">Operate</div>
+      <button class="nav-item" data-page="system">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/></svg>
+        <span>System</span>
+      </button>
+      <button class="nav-item" data-page="settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06A1.65 1.65 0 009 4.6 1.65 1.65 0 0010 3.09V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06A1.65 1.65 0 0019.4 9v0a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="health-dot" id="health-dot"></span>
+        <span id="health-text" class="muted">Checking…</span>
+      </div>
+      <div class="dim" id="health-detail" style="margin-top:5px;font-size:11px"></div>
+    </div>
+  </aside>
+
+  <!-- ═══ MAIN ═══ -->
+  <div class="main">
+    <header class="header">
+      <button class="icon-btn only-mobile" data-action="toggle-sidebar" aria-label="Menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+      <h1 id="page-title">Overview</h1>
+      <div class="header-spacer"></div>
+
+      <button class="search-trigger" data-action="palette">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="width:15px;height:15px"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>Search &amp; commands</span>
+        <span class="kbd" style="margin-left:auto">Ctrl K</span>
+      </button>
+
+      <div class="seg" id="range-seg">
+        <button data-range="1h">1h</button>
+        <button data-range="24h" class="active">24h</button>
+        <button data-range="7d">7d</button>
+        <button data-range="30d">30d</button>
+        <button data-range="all">All</button>
+      </div>
+
+      <button class="icon-btn" id="btn-auto" data-action="toggle-auto" title="Auto-refresh (A)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0115-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 01-15 6.7L3 16"/></svg>
+      </button>
+      <button class="icon-btn" data-action="refresh" title="Refresh now (R)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 11-2.1-9.4L23 10"/></svg>
+      </button>
+      <button class="icon-btn" data-action="toggle-theme" title="Theme (T)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></svg>
+      </button>
+    </header>
+
+    <div class="content">
+
+      <!-- ─────────────── OVERVIEW ─────────────── -->
+      <section id="page-overview" class="page active">
+        <div class="page-head">
+          <div>
+            <h2>Gateway Overview</h2>
+            <p>Live view of everything the proxy served in the selected window — cache hits included, because a cached answer is still an answer.</p>
+          </div>
+        </div>
+
+        <div class="grid g-kpi" id="kpi-row"></div>
+
+        <div class="grid g-wide" style="margin-top:14px">
+          <div class="card">
+            <div class="card-head">
+              <h3>Traffic &amp; cache</h3>
+              <span class="sub" id="traffic-sub"></span>
+              <div class="spacer"></div>
+              <div class="seg" id="traffic-mode">
+                <button data-mode="requests" class="active">Requests</button>
+                <button data-mode="cost">Cost</button>
+                <button data-mode="latency">Latency</button>
+                <button data-mode="tokens">Tokens</button>
+              </div>
+            </div>
+            <div class="card-body"><div class="chart lg"><canvas id="ch-traffic"></canvas></div></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Live activity</h3><div class="spacer"></div><span class="sub" id="feed-sub"></span></div>
+            <div class="card-body flush"><div class="feed" id="activity-feed"></div></div>
+          </div>
+        </div>
+
+        <div class="grid g-3" style="margin-top:14px">
+          <div class="card">
+            <div class="card-head"><h3>Routing tiers</h3><span class="sub">where traffic lands</span></div>
+            <div class="card-body"><div class="chart sm"><canvas id="ch-tiers"></canvas></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Model mix</h3><span class="sub">by request count</span></div>
+            <div class="card-body"><div class="chart sm"><canvas id="ch-models"></canvas></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Savings breakdown</h3><span class="sub">avoided spend</span></div>
+            <div class="card-body"><div class="chart sm"><canvas id="ch-savings"></canvas></div></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-head">
+            <h3>Recent requests</h3><div class="spacer"></div>
+            <button class="btn sm" data-page-link="history">Open history →</button>
+          </div>
+          <div class="card-body flush"><div class="table-wrap"><table id="tbl-recent"></table></div></div>
+        </div>
+      </section>
+
+      <!-- ─────────────── LIVE ─────────────── -->
+      <section id="page-live" class="page">
+        <div class="page-head">
+          <div>
+            <h2>Live Traffic</h2>
+            <p>Newest requests first, refreshed continuously. Click any row for the full routing decision.</p>
+          </div>
+          <div class="spacer"></div>
+          <label class="switch">
+            <input type="checkbox" id="live-stick" checked><span class="track"></span>
+            <span class="muted" style="font-size:12.5px">Follow tail</span>
+          </label>
+        </div>
+
+        <div class="grid g-kpi" id="live-kpis"></div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-head"><h3>Request stream</h3><div class="spacer"></div><span class="sub" id="live-sub"></span></div>
+          <div class="card-body flush"><div class="table-wrap"><table id="tbl-live"></table></div></div>
+        </div>
+      </section>
+
+      <!-- ─────────────── HISTORY ─────────────── -->
+      <section id="page-history" class="page">
+        <div class="page-head">
+          <div>
+            <h2>Request History</h2>
+            <p>The durable record: every request with its routing decision, economics and outcome. Searchable and exportable.</p>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" data-action="export-csv">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+            Export CSV
+          </button>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <input type="search" id="h-search" placeholder="Search prompts, responses, request ids…">
+            <select id="h-model"><option value="">All models</option></select>
+            <select id="h-tier">
+              <option value="">All tiers</option>
+              <option value="simple">simple</option>
+              <option value="balanced">balanced</option>
+              <option value="complex">complex</option>
+            </select>
+            <select id="h-category"><option value="">All categories</option></select>
+            <select id="h-cache">
+              <option value="">Cache: any</option>
+              <option value="true">Hits only</option>
+              <option value="false">Misses only</option>
+            </select>
+            <select id="h-status">
+              <option value="">Any status</option>
+              <option value="success">success</option>
+              <option value="error">error</option>
+              <option value="cancelled">cancelled</option>
+            </select>
+            <div class="spacer" style="flex:1"></div>
+            <button class="btn sm" data-action="clear-filters">Clear</button>
+          </div>
+          <div class="card-body flush"><div class="table-wrap"><table id="tbl-history"></table></div></div>
+          <div class="pager">
+            <button class="btn sm" id="h-prev">← Prev</button>
+            <button class="btn sm" id="h-next">Next →</button>
+            <span id="h-range" class="muted"></span>
+            <div style="flex:1"></div>
+            <select id="h-size" style="width:auto">
+              <option value="25">25 / page</option>
+              <option value="50" selected>50 / page</option>
+              <option value="100">100 / page</option>
+              <option value="250">250 / page</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─────────────── ROUTER IQ ─────────────── -->
+      <section id="page-router" class="page">
+        <div class="page-head">
+          <div>
+            <h2>Router Intelligence</h2>
+            <p>The learned classifier and the contextual bandit that decide which model answers each prompt — with the evidence behind every decision.</p>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" data-action="reload-router">Reload model</button>
+          <button class="btn primary" data-action="train-router">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg>
+            Retrain
+          </button>
+        </div>
+
+        <div class="grid g-2">
+          <div class="card">
+            <div class="card-head"><h3>Model card</h3><div class="spacer"></div><span class="badge" id="ml-state">—</span></div>
+            <div class="card-body" id="ml-card"></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Routing playground</h3><span class="sub">dry run — nothing is billed</span></div>
+            <div class="card-body">
+              <div class="field">
+                <textarea id="explain-input" placeholder="Paste a prompt to see how it would be routed…&#10;&#10;e.g. Refactor this service to use dependency injection and explain the trade-offs."></textarea>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+                <button class="btn primary" data-action="explain">Route it</button>
+                <button class="btn sm" data-sample="Hi there, thanks!">sample: greeting</button>
+                <button class="btn sm" data-sample="Analyze the time and space complexity of this quicksort implementation, prove the average case, and suggest optimisations.">sample: analysis</button>
+                <button class="btn sm" data-sample="Fix the SQL injection vulnerability in this login handler.">sample: safety</button>
+              </div>
+              <div id="explain-out" style="margin-top:14px"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid g-3" style="margin-top:14px">
+          <div class="card">
+            <div class="card-head"><h3>Tier distribution</h3></div>
+            <div class="card-body"><div class="chart sm"><canvas id="ch-r-tiers"></canvas></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Task categories</h3></div>
+            <div class="card-body"><div class="chart sm"><canvas id="ch-r-cats"></canvas></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Confidence spread</h3><span class="sub">calibrated</span></div>
+            <div class="card-body"><div class="chart sm"><canvas id="ch-r-conf"></canvas></div></div>
+          </div>
+        </div>
+
+        <div class="grid g-2" style="margin-top:14px">
+          <div class="card">
+            <div class="card-head"><h3>Bandit arms</h3><span class="sub">online model selection</span></div>
+            <div class="card-body flush"><div class="table-wrap"><table id="tbl-bandit"></table></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Decision sources</h3><span class="sub">who made the call</span></div>
+            <div class="card-body flush"><div class="table-wrap"><table id="tbl-sources"></table></div></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-head"><h3>Model catalog</h3><span class="sub">candidate pool and pricing</span></div>
+          <div class="card-body flush"><div class="table-wrap"><table id="tbl-catalog"></table></div></div>
+        </div>
+      </section>
+
+      <!-- ─────────────── CACHE ─────────────── -->
+      <section id="page-cache" class="page">
+        <div class="page-head">
+          <div>
+            <h2>Cache &amp; Pointer Database</h2>
+            <p>The semantic cache, and the pointer registry that maps every cache key to its vector and payload.</p>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" data-action="sweep-cache">Sweep expired</button>
+          <button class="btn" data-action="persist-index">Persist index</button>
+          <button class="btn danger" data-action="flush-cache">Flush all</button>
+        </div>
+
+        <div class="grid g-kpi" id="cache-kpis"></div>
+
+        <div class="grid g-2" style="margin-top:14px">
+          <div class="card">
+            <div class="card-head"><h3>Hit similarity</h3><span class="sub">how close the matches were</span></div>
+            <div class="card-body"><div class="chart sm"><canvas id="ch-sim"></canvas></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Vector index</h3></div>
+            <div class="card-body" id="index-info"></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-head"><h3>Pointer database</h3><div class="spacer"></div><span class="sub" id="ptr-sub"></span></div>
+          <div class="toolbar">
+            <input type="search" id="p-search" placeholder="Search cached prompts or keys…">
+            <select id="p-state">
+              <option value="active">Active</option>
+              <option value="expired">Expired</option>
+              <option value="evicted">Evicted</option>
+              <option value="all">All states</option>
+            </select>
+            <select id="p-sort">
+              <option value="hit_count">Most reused</option>
+              <option value="created_at">Newest</option>
+              <option value="last_hit_at">Recently hit</option>
+              <option value="saved_usd">Most saved</option>
+              <option value="payload_bytes">Largest</option>
+            </select>
+          </div>
+          <div class="card-body flush"><div class="table-wrap"><table id="tbl-pointers"></table></div></div>
+          <div class="pager">
+            <button class="btn sm" id="p-prev">← Prev</button>
+            <button class="btn sm" id="p-next">Next →</button>
+            <span id="p-range" class="muted"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─────────────── COSTS ─────────────── -->
+      <section id="page-costs" class="page">
+        <div class="page-head">
+          <div>
+            <h2>Cost &amp; Budgets</h2>
+            <p>Actual spend against the no-routing, no-cache baseline — and where each tenant stands against its cap.</p>
+          </div>
+        </div>
+
+        <div class="grid g-kpi" id="cost-kpis"></div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-head"><h3>Spend vs baseline</h3><span class="sub">the gap is the saving</span></div>
+          <div class="card-body"><div class="chart lg"><canvas id="ch-spend"></canvas></div></div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-head"><h3>Model economics</h3><span class="sub">cost, latency and quality per model</span></div>
+          <div class="card-body flush"><div class="table-wrap"><table id="tbl-models"></table></div></div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-head"><h3>Tenants</h3><div class="spacer"></div>
+            <button class="btn sm" data-action="new-tenant">+ New tenant</button>
+          </div>
+          <div class="card-body flush"><div class="table-wrap"><table id="tbl-tenants"></table></div></div>
+        </div>
+      </section>
+
+      <!-- ─────────────── SYSTEM ─────────────── -->
+      <section id="page-system" class="page">
+        <div class="page-head">
+          <div>
+            <h2>System Health</h2>
+            <p>Component status, provider circuit breakers, storage and runtime metrics.</p>
+          </div>
+        </div>
+
+        <div class="grid g-3" id="sys-components"></div>
+
+        <div class="grid g-2" style="margin-top:14px">
+          <div class="card">
+            <div class="card-head"><h3>Provider circuits</h3><div class="spacer"></div>
+              <button class="btn sm" data-action="reset-breakers">Reset all</button>
+            </div>
+            <div class="card-body flush"><div class="table-wrap"><table id="tbl-providers"></table></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Errors</h3><span class="sub">by type</span></div>
+            <div class="card-body flush"><div class="table-wrap"><table id="tbl-errors"></table></div></div>
+          </div>
+        </div>
+
+        <div class="grid g-2" style="margin-top:14px">
+          <div class="card">
+            <div class="card-head"><h3>Latency distribution</h3></div>
+            <div class="card-body"><div class="chart sm"><canvas id="ch-latency"></canvas></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Storage</h3></div>
+            <div class="card-body" id="storage-info"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ─────────────── SETTINGS ─────────────── -->
+      <section id="page-settings" class="page">
+        <div class="page-head">
+          <div>
+            <h2>Settings</h2>
+            <p>Runtime configuration. Changes apply immediately and are not persisted across restarts — put permanent values in the environment.</p>
+          </div>
+        </div>
+
+        <div id="auth-warning"></div>
+
+        <div class="grid g-2">
+          <div class="card">
+            <div class="card-head"><h3>Runtime configuration</h3></div>
+            <div class="card-body" id="config-form"></div>
+            <div class="card-foot">
+              <button class="btn primary" data-action="save-config">Apply changes</button>
+              <button class="btn" data-action="reload-config">Discard</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>Console preferences</h3><span class="sub">stored in this browser only</span></div>
+            <div class="card-body" id="prefs-form"></div>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="card-head"><h3>Deployment</h3></div>
+          <div class="card-body" id="deploy-info"></div>
+        </div>
+      </section>
+
+    </div>
   </div>
+</div>
 
-  <!-- ═══ TOAST CONTAINER ═══ -->
-  <div id="toast-container" class="toast-container"></div>
+<!-- ═══ MODAL ═══ -->
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="modal-title">Detail</h3>
+      <button class="icon-btn" data-action="close-modal" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot"></div>
+  </div>
+</div>
 
-  <!-- ═══ SCRIPTS ═══ -->
-  <script src="js/chart.umd.min.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/ui.js"></script>
-  <script src="js/charts.js"></script>
-  <script src="js/tables.js"></script>
-  <script src="js/app.js"></script>
+<!-- ═══ COMMAND PALETTE ═══ -->
+<div class="palette" id="palette">
+  <div class="palette-box">
+    <input type="text" id="palette-input" placeholder="Jump to a page or run a command…" autocomplete="off">
+    <div class="palette-list" id="palette-list"></div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts"></div>
+
+<script src="js/chart.umd.min.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/pages.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>
