@@ -45,6 +45,10 @@ class ModelSpec:
     supports_streaming: bool = True
     requires: str | None = None
     available: bool = True
+    # Emits reasoning tokens before any visible text. Such a model returns an
+    # empty string - with a 200 status - when max_tokens is small, because the
+    # budget is spent thinking. Callers must reserve headroom for it.
+    reasoning: bool = False
     price_checked: str = "unverified"
     price_source: str = ""
 
@@ -73,6 +77,7 @@ class ModelSpec:
             "typical_latency_ms": self.typical_latency_ms,
             "supports_tools": self.supports_tools,
             "supports_vision": self.supports_vision,
+            "reasoning": self.reasoning,
             "available": self.available,
             "provider_key": self.requires,
             "price_checked": self.price_checked,
@@ -204,6 +209,7 @@ class ModelCatalog:
                     supports_tools=bool(entry.get("supports_tools", True)),
                     supports_vision=bool(entry.get("supports_vision", False)),
                     supports_streaming=bool(entry.get("supports_streaming", True)),
+                    reasoning=bool(entry.get("reasoning", False)),
                     requires=entry.get("requires"),
                     price_checked=str(entry.get("price_checked", "unverified")),
                     price_source=str(entry.get("price_source", "")),

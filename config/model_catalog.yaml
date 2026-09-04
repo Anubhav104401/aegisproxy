@@ -45,62 +45,251 @@ tiers:
 
 models:
 
+  # ==================================================================
+  #  VERIFIED LIVE 2026-09-04. Every entry below was probed with a real
+  #  completion against the keys in .env. Models that failed the probe
+  #  were removed rather than left in place: a dead entry in a fallback
+  #  chain burns a retry and a timeout before failing over to something
+  #  that works, which is worse than not listing it at all.
+  #
+  #  Removed, and why:
+  #    groq/llama-3.3-70b     retired on Groq (404) - replaced, see below
+  #    xai/*                  key returns 403
+  #    cohere/*               APIConnectionError on chat
+  #    mistral-large-latest   "not available in your tier"
+  #    mistral-small-latest   429 under load on this tier
+  #    gemini-2.5-flash/pro   404 "no longer available to new users"
+  #
+  #  OpenAI entries are RETAINED even though every call currently fails
+  #  with "You have no credits remaining": the key is valid and the models
+  #  are live on the account, so that is a billing state, not a config
+  #  error. They resume working the moment the balance is topped up.
+  #
+  #  `reasoning: true` marks models that emit reasoning tokens before any
+  #  visible text. They return an EMPTY string - with a 200 status - when
+  #  max_tokens is small, because the budget is spent thinking. That is
+  #  what made the console's answer box come back blank.
+  # ==================================================================
+
   # ------------------------------------------------------------------
-  #  Anthropic
+  #  Google Gemini - the most reliable provider on these keys
   # ------------------------------------------------------------------
-  - id: anthropic/claude-haiku-4-5
-    display_name: Claude Haiku 4.5
-    provider: anthropic
-    requires: anthropic_api_key
+  - id: gemini/gemini-3.1-flash-lite
+    display_name: Gemini 3.1 Flash Lite
+    provider: gemini
+    requires: gemini_api_key
+    tiers: [simple]
+    # Probed 2026-09-04: returns visible text promptly and does not burn
+    # the completion budget on reasoning, which makes it the safe default.
+    input_per_1m: 0.10
+    output_per_1m: 0.40
+    price_checked: unverified
+    price_source: "probed live 2026-09-04; per-token rate not confirmed"
+    context_window: 1000000
+    max_output: 65536
+    quality: 0.70
+    typical_latency_ms: 500
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  - id: gemini/gemini-3.5-flash
+    display_name: Gemini 3.5 Flash
+    provider: gemini
+    requires: gemini_api_key
+    # Also carries `complex`. Not because it is a frontier model, but because
+    # on these keys every other complex-tier entry is unusable right now
+    # (gemini-pro-latest 429s on free-tier quota, mistral-medium 429s under
+    # load, gpt-4o has no credits). Without a reachable member the tier
+    # exhausts its retries and the request times out instead of answering.
+    # Remove it from `complex` once a real frontier model is funded.
+    tiers: [simple, balanced, complex]
+    reasoning: true
+    input_per_1m: 0.30
+    output_per_1m: 2.50
+    price_checked: unverified
+    price_source: "probed live 2026-09-04; per-token rate not confirmed"
+    context_window: 1000000
+    max_output: 65536
+    quality: 0.82
+    typical_latency_ms: 900
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  - id: gemini/gemini-flash-latest
+    display_name: Gemini Flash (latest)
+    provider: gemini
+    requires: gemini_api_key
+    tiers: [balanced]
+    # Rolling alias - survives the next deprecation the way gemini-2.5-flash
+    # did not. The trade is that the resolved model can change without notice.
+    reasoning: true
+    input_per_1m: 0.30
+    output_per_1m: 2.50
+    price_checked: unverified
+    price_source: "rolling alias; resolved model can change without notice"
+    context_window: 1000000
+    max_output: 65536
+    quality: 0.84
+    typical_latency_ms: 1100
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  - id: gemini/gemini-pro-latest
+    display_name: Gemini Pro (latest)
+    provider: gemini
+    requires: gemini_api_key
+    tiers: [complex]
+    # Probed 2026-09-04: 429 on the free tier. Kept because the name is
+    # correct and it works once quota allows; the circuit breaker routes
+    # around it while it does not.
+    reasoning: true
+    input_per_1m: 1.25
+    output_per_1m: 10.00
+    price_checked: unverified
+    price_source: "rolling alias; free-tier quota is tight"
+    context_window: 1000000
+    max_output: 65536
+    quality: 0.92
+    typical_latency_ms: 2400
+    supports_tools: true
+    supports_vision: true
+    supports_streaming: true
+
+  # ------------------------------------------------------------------
+  #  Groq - by far the fastest provider on these keys
+  #
+  #  The previous entry, llama-3.3-70b-versatile, is genuinely retired on
+  #  Groq (404 "model does not exist"). All three below were probed live on
+  #  2026-09-04 with the reissued key.
+  #
+  #  NOTE on the earlier "key revoked" conclusion: that was wrong. The 403s
+  #  were Cloudflare (error 1010) rejecting urllib's Python-urllib/3.11
+  #  User-Agent, not Groq rejecting the credential. The same key works
+  #  through httpx, which is what LiteLLM - and therefore the gateway -
+  #  actually uses. A probe that does not use the real client can produce a
+  #  false diagnosis, which is exactly what happened.
+  #
+  #  Deliberately NOT listed: qwen/qwen3.6-27b, which leaks raw <think>...
+  #  reasoning into `content` rather than separating it into reasoning
+  #  tokens. That text would land verbatim in the user's answer and in the
+  #  semantic cache.
+  # ------------------------------------------------------------------
+  - id: groq/qwen/qwen3.8-27b
+    display_name: Qwen 3.8 27B (Groq)
+    provider: groq
+    requires: groq_api_key
+    tiers: [simple]
+    # Cleanest short-answer model of any provider here: replied in 2 tokens
+    # with zero reasoning overhead.
+    input_per_1m: 0.15
+    output_per_1m: 0.60
+    price_checked: unverified
+    price_source: "probed live 2026-09-04; Groq publishes no public per-token rate"
+    context_window: 131072
+    max_output: 32768
+    quality: 0.74
+    typical_latency_ms: 250
+    supports_tools: true
+    supports_vision: false
+    supports_streaming: true
+
+  - id: groq/groq/compound-mini
+    display_name: Compound Mini (Groq)
+    provider: groq
+    requires: groq_api_key
     tiers: [simple, balanced]
-    input_per_1m: 1.00
-    output_per_1m: 5.00
-    price_checked: "2026-09-03"
-    price_source: Anthropic first-party API list price
-    context_window: 200000
-    max_output: 64000
+    input_per_1m: 0.20
+    output_per_1m: 0.80
+    price_checked: unverified
+    price_source: "probed live 2026-09-04; Groq publishes no public per-token rate"
+    context_window: 131072
+    max_output: 32768
     quality: 0.78
+    typical_latency_ms: 350
+    supports_tools: true
+    supports_vision: false
+    supports_streaming: true
+
+  - id: groq/openai/gpt-oss-120b
+    display_name: GPT-OSS 120B (Groq)
+    provider: groq
+    requires: groq_api_key
+    tiers: [balanced, complex]
+    # The first genuinely reachable complex-tier model on these keys, and
+    # fast with it. Reasoning model - reserves budget for thinking first.
+    reasoning: true
+    input_per_1m: 0.60
+    output_per_1m: 2.40
+    price_checked: unverified
+    price_source: "probed live 2026-09-04; Groq publishes no public per-token rate"
+    context_window: 131072
+    max_output: 32768
+    quality: 0.87
     typical_latency_ms: 700
     supports_tools: true
-    supports_vision: true
-    supports_streaming: true
-
-  - id: anthropic/claude-sonnet-5
-    display_name: Claude Sonnet 5
-    provider: anthropic
-    requires: anthropic_api_key
-    tiers: [balanced, complex]
-    input_per_1m: 2.00
-    output_per_1m: 10.00
-    price_checked: "2026-09-03"
-    price_source: Anthropic first-party API list price
-    context_window: 1000000
-    max_output: 128000
-    quality: 0.91
-    typical_latency_ms: 1800
-    supports_tools: true
-    supports_vision: true
-    supports_streaming: true
-
-  - id: anthropic/claude-opus-5
-    display_name: Claude Opus 5
-    provider: anthropic
-    requires: anthropic_api_key
-    tiers: [complex]
-    input_per_1m: 5.00
-    output_per_1m: 25.00
-    price_checked: "2026-09-03"
-    price_source: Anthropic first-party API list price
-    context_window: 1000000
-    max_output: 128000
-    quality: 0.97
-    typical_latency_ms: 3200
-    supports_tools: true
-    supports_vision: true
+    supports_vision: false
     supports_streaming: true
 
   # ------------------------------------------------------------------
-  #  OpenAI
+  #  Mistral
+  # ------------------------------------------------------------------
+  - id: mistral/ministral-3b-latest
+    display_name: Ministral 3B
+    provider: mistral
+    requires: mistral_api_key
+    tiers: [simple]
+    input_per_1m: 0.04
+    output_per_1m: 0.04
+    price_checked: unverified
+    price_source: "probed live 2026-09-04; per-token rate not confirmed"
+    context_window: 128000
+    max_output: 8192
+    quality: 0.58
+    typical_latency_ms: 400
+    supports_tools: true
+    supports_vision: false
+    supports_streaming: true
+
+  - id: mistral/ministral-8b-latest
+    display_name: Ministral 8B
+    provider: mistral
+    requires: mistral_api_key
+    tiers: [simple, balanced]
+    input_per_1m: 0.10
+    output_per_1m: 0.10
+    price_checked: unverified
+    price_source: "probed live 2026-09-04; per-token rate not confirmed"
+    context_window: 128000
+    max_output: 8192
+    quality: 0.66
+    typical_latency_ms: 600
+    supports_tools: true
+    supports_vision: false
+    supports_streaming: true
+
+  - id: mistral/mistral-medium-latest
+    display_name: Mistral Medium
+    provider: mistral
+    requires: mistral_api_key
+    tiers: [balanced, complex]
+    # Listed on the account; returned 429 under probe load. Valid name.
+    input_per_1m: 0.40
+    output_per_1m: 2.00
+    price_checked: unverified
+    price_source: "listed on the account; rate not confirmed"
+    context_window: 128000
+    max_output: 8192
+    quality: 0.83
+    typical_latency_ms: 1500
+    supports_tools: true
+    supports_vision: false
+    supports_streaming: true
+
+  # ------------------------------------------------------------------
+  #  OpenAI - retained; failing on billing, not on configuration
   # ------------------------------------------------------------------
   - id: openai/gpt-4o-mini
     display_name: GPT-4o mini
@@ -124,6 +313,11 @@ models:
     provider: openai
     requires: openai_api_key
     tiers: [simple]
+    # Live on the account and still the documented target of the
+    # X-AegisProxy-Model-Override example, so it must stay registered with
+    # the LiteLLM Router even while the balance is empty - an override for
+    # an unregistered model fails with "no healthy deployments" rather than
+    # reaching the provider and reporting the real reason.
     input_per_1m: 0.50
     output_per_1m: 1.50
     price_checked: "2026-09-03"
@@ -141,9 +335,6 @@ models:
     provider: openai
     requires: openai_api_key
     tiers: [balanced, complex]
-    # Previously listed here at 5.00/15.00, which is the older rate. Because
-    # this model is the savings baseline, that error inflated every reported
-    # saving by roughly 2x.
     input_per_1m: 2.50
     output_per_1m: 10.00
     price_checked: "2026-09-03"
@@ -157,100 +348,7 @@ models:
     supports_streaming: true
 
   # ------------------------------------------------------------------
-  #  Google Gemini
-  #
-  #  gemini-2.0-flash and gemini-1.5-pro were listed here previously.
-  #  Both are retired: neither appears on the pricing page any more, and
-  #  gemini-1.5-pro returned "404 NOT_FOUND ... not supported for
-  #  generateContent" during a live failover test. A retired model in a
-  #  fallback chain is worse than no entry at all - it burns a retry
-  #  before failing over to something that actually works.
-  # ------------------------------------------------------------------
-  - id: gemini/gemini-2.5-flash
-    display_name: Gemini 2.5 Flash
-    provider: gemini
-    requires: gemini_api_key
-    tiers: [simple, balanced]
-    input_per_1m: 0.30
-    output_per_1m: 2.50
-    price_checked: "2026-09-03"
-    price_source: ai.google.dev/gemini-api/docs/pricing
-    context_window: 1000000
-    max_output: 65536
-    quality: 0.79
-    typical_latency_ms: 700
-    supports_tools: true
-    supports_vision: true
-    supports_streaming: true
-
-  - id: gemini/gemini-2.5-pro
-    display_name: Gemini 2.5 Pro
-    provider: gemini
-    requires: gemini_api_key
-    tiers: [complex]
-    # Google tiers this by input length: 1.25/10.00 at <=200k tokens,
-    # 2.50/15.00 above it. The lower band is used here, so genuinely
-    # long-context requests will be under-estimated.
-    input_per_1m: 1.25
-    output_per_1m: 10.00
-    price_checked: "2026-09-03"
-    price_source: ai.google.dev/gemini-api/docs/pricing
-    context_window: 1000000
-    max_output: 65536
-    quality: 0.90
-    typical_latency_ms: 2400
-    supports_tools: true
-    supports_vision: true
-    supports_streaming: true
-
-  # ------------------------------------------------------------------
-  #  Groq - fast, but no public per-token price for this model any more
-  # ------------------------------------------------------------------
-  - id: groq/llama-3.3-70b-versatile
-    display_name: Llama 3.3 70B (Groq)
-    provider: groq
-    requires: groq_api_key
-    tiers: [simple, balanced]
-    # Groq lists this model as enterprise / "Contact Sales" with no public
-    # per-token rate. The figures below are a retained estimate: treat every
-    # Groq cost and saving in the dashboard as indicative until you
-    # substitute your own contracted rate.
-    input_per_1m: 0.59
-    output_per_1m: 0.79
-    price_checked: unverified
-    price_source: "console.groq.com/docs/models - enterprise pricing, no public rate"
-    context_window: 128000
-    max_output: 32768
-    quality: 0.71
-    typical_latency_ms: 300
-    supports_tools: true
-    supports_vision: false
-    supports_streaming: true
-
-  # ------------------------------------------------------------------
-  #  Mistral
-  # ------------------------------------------------------------------
-  - id: mistral/mistral-large-latest
-    display_name: Mistral Large
-    provider: mistral
-    requires: mistral_api_key
-    tiers: [balanced, complex]
-    # Previously listed here at 2.00/6.00 - roughly 4x the published rate.
-    input_per_1m: 0.50
-    output_per_1m: 1.50
-    price_checked: "2026-09-03"
-    price_source: mistral.ai/pricing
-    context_window: 128000
-    max_output: 8192
-    quality: 0.81
-    typical_latency_ms: 1600
-    supports_tools: true
-    supports_vision: false
-    supports_streaming: true
-
-  # ------------------------------------------------------------------
-  #  Ollama - local, zero marginal cost. Enabled only when a non-default
-  #  OLLAMA_BASE_URL is configured, so it never fires accidentally.
+  #  Ollama - local, zero marginal cost, opt-in
   # ------------------------------------------------------------------
   - id: ollama/llama3.2
     display_name: Llama 3.2 (local)

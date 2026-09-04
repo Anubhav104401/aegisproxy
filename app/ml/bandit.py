@@ -56,6 +56,10 @@ class ArmChoice:
     uncertainty: float
     explored: bool
     scores: dict[str, float]
+    # True when the arm was picked because it had never been tried, not
+    # because it scored highest. Surfaced so the console can say so rather
+    # than showing a decision whose score column contradicts the winner.
+    bootstrapped: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -64,6 +68,7 @@ class ArmChoice:
             "expected_reward": round(self.expected_reward, 5),
             "uncertainty": round(self.uncertainty, 5),
             "explored": self.explored,
+            "bootstrapped": self.bootstrapped,
             "scores": {k: round(v, 5) for k, v in self.scores.items()},
         }
 
@@ -124,6 +129,7 @@ class LinUCBBandit:
         ridge: float = 1.0,
         strategy: str = "linucb",
         fit_intercept: bool = True,
+        bootstrap: bool = True,
     ) -> None:
         self.arms = list(arms)
         self.context_dim = context_dim
@@ -131,6 +137,8 @@ class LinUCBBandit:
         self.ridge = ridge
         self.strategy = strategy
         self.fit_intercept = fit_intercept
+        # Play each arm once before ranking by score. See ``select``.
+        self.bootstrap = bootstrap
         # A ridge model through the origin cannot represent a constant
         # reward offset: with zero-mean contexts, theta . x averages to zero
         # for every arm, so an arm that is uniformly better looks identical
@@ -205,16 +213,34 @@ class LinUCBBandit:
             scores[arm] = score
             details[arm] = (mean, uncertainty)
 
-        best = max(scores, key=scores.get)
+        # Bootstrap: give every arm one observation before trusting estimates.
+        #
+        # On a cold bandit each arm's ``A`` is the same scaled identity, so
+        # ``sqrt(x' A^-1 x)`` is *bit-identical* across arms and every score
+        # ties exactly. ``max()`` resolves that tie by dict insertion order,
+        # which here is the order models appear in model_catalog.yaml - an
+        # arbitrary property of a config file deciding live routing.
+        #
+        # It does self-correct: once contexts vary, the pulled arm's
+        # uncertainty decays and the others catch up. But "eventually, given
+        # enough traffic" is not good enough for the first N requests of a
+        # deployment, and it makes the policy look broken on a demo. Playing
+        # each arm once first removes the arbitrary tie-break and is the
+        # condition under which LinUCB's regret bound is stated.
+        unpulled = [arm for arm in pool if self.pulls.get(arm, 0) == 0]
+        bootstrapped = bool(self.bootstrap and unpulled)
+        best = unpulled[0] if bootstrapped else max(scores, key=scores.get)
+
         mean, uncertainty = details[best]
-        # "Explored" = the confidence bonus, not the point estimate, decided it.
+        # "Explored" = something other than the point estimate decided it.
         exploited_best = max(details, key=lambda a: details[a][0])
         return ArmChoice(
             arm=best,
             score=scores[best],
             expected_reward=mean,
             uncertainty=uncertainty,
-            explored=best != exploited_best,
+            explored=bootstrapped or best != exploited_best,
+            bootstrapped=bootstrapped,
             scores=scores,
         )
 
@@ -265,6 +291,7 @@ class LinUCBBandit:
                 "ridge": self.ridge,
                 "strategy": self.strategy,
                 "fit_intercept": self.fit_intercept,
+                "bootstrap": self.bootstrap,
                 "pulls": self.pulls,
                 "reward_sum": self.reward_sum,
                 "updates": self.updates,
@@ -316,6 +343,7 @@ class LinUCBBandit:
                     ridge=float(meta.get("ridge", 1.0)),
                     strategy=meta.get("strategy", "linucb"),
                     fit_intercept=bool(meta.get("fit_intercept", True)),
+                    bootstrap=bool(meta.get("bootstrap", True)),
                 )
                 for arm in bandit.arms:
                     key = _slug(arm)

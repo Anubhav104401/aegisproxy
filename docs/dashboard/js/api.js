@@ -29,7 +29,7 @@ const API = (() => {
   }
 
   async function request(path, options = {}) {
-    const { timeout = 20000, raw = false, ...rest } = options;
+    const { timeout = 20000, raw = false, withHeaders = false, ...rest } = options;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
 
@@ -62,6 +62,15 @@ const API = (() => {
     if (!response.ok) {
       const detail = payload?.detail || payload?.error?.message || `HTTP ${response.status}`;
       throw new ApiError(detail, response.status, payload);
+    }
+
+    /* The routing headers (X-Model-Served, X-Cost-USD, X-Cache…) carry as
+       much information as the body for a chat completion, so callers can
+       ask for both rather than losing half the answer. */
+    if (withHeaders) {
+      const headers = {};
+      response.headers.forEach((value, key) => { headers[key.toLowerCase()] = value; });
+      return { body: payload, headers, status: response.status };
     }
     return payload;
   }
@@ -112,6 +121,17 @@ const API = (() => {
 
     /* -- write -- */
     explain:      (prompt)  => request('/v1/router/explain', { method: 'POST', body: JSON.stringify({ prompt }) }),
+
+    /* Unlike explain(), this goes through the real pipeline: it calls a
+       provider, bills for it, caches the answer and writes a history row.
+       `model: "auto"` is a hint the router is free to override, which is
+       exactly what every real client sends. */
+    run: (prompt) => request('/v1/chat/completions', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'auto', messages: [{ role: 'user', content: prompt }] }),
+      withHeaders: true,
+      timeout: 120000,
+    }),
     feedback:     (body)    => request('/v1/feedback', { method: 'POST', body: JSON.stringify(body) }),
     updateConfig: (updates) => request('/v1/config', { method: 'PATCH', body: JSON.stringify(updates) }),
     reloadRouter: ()        => request('/v1/router/reload', { method: 'POST' }),

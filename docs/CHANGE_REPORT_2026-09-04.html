@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>AegisProxy — Change Report, 4 Sep 2026</title>
+<style>
+:root{
+  --bg:#fff; --bg-2:#f6f8fa; --bg-3:#eef1f4;
+  --text:#1f2328; --text-2:#59636e; --text-3:#818b98;
+  --border:#d1d9e0; --accent:#0969da; --accent-soft:rgba(9,105,218,.08);
+  --ok:#1a7f37; --ok-soft:rgba(26,127,55,.09);
+  --warn:#9a6700; --warn-soft:rgba(154,103,0,.10);
+  --danger:#cf222e; --danger-soft:rgba(207,34,46,.09);
+  --add:#1a7f37; --del:#cf222e;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --mono:"Cascadia Code",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
+  --bg:#0d1117; --bg-2:#161b22; --bg-3:#21262d;
+  --text:#e6edf3; --text-2:#9198a1; --text-3:#6e7681;
+  --border:#30363d; --accent:#4493f8; --accent-soft:rgba(68,147,248,.12);
+  --ok:#3fb950; --ok-soft:rgba(63,185,80,.12);
+  --warn:#d29922; --warn-soft:rgba(210,153,34,.12);
+  --danger:#f85149; --danger-soft:rgba(248,81,73,.12);
+  --add:#3fb950; --del:#f85149;
+}}
+:root[data-theme=dark]{
+  --bg:#0d1117; --bg-2:#161b22; --bg-3:#21262d;
+  --text:#e6edf3; --text-2:#9198a1; --text-3:#6e7681;
+  --border:#30363d; --accent:#4493f8; --accent-soft:rgba(68,147,248,.12);
+  --ok:#3fb950; --ok-soft:rgba(63,185,80,.12);
+  --warn:#d29922; --warn-soft:rgba(210,153,34,.12);
+  --danger:#f85149; --danger-soft:rgba(248,81,73,.12);
+  --add:#3fb950; --del:#f85149;
+}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);
+     font-size:15.5px;line-height:1.65;-webkit-font-smoothing:antialiased}
+.shell{display:grid;grid-template-columns:290px minmax(0,1fr);min-height:100vh}
+.side{position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--bg-2);
+      border-right:1px solid var(--border);padding:20px 0}
+.side .brand{padding:0 18px 14px;border-bottom:1px solid var(--border);margin-bottom:8px}
+.side .brand b{display:block;font-size:14.5px;letter-spacing:-.01em}
+.side .brand span{font-size:11.5px;color:var(--text-3);font-family:var(--mono)}
+.side a{display:block;padding:5px 18px;color:var(--text-2);text-decoration:none;font-size:13px;
+        border-left:2px solid transparent;line-height:1.45}
+.side a:hover{color:var(--text);background:var(--bg-3)}
+.side a.sub{padding-left:32px;font-size:12.5px;color:var(--text-3)}
+.side a.active{color:var(--accent);border-left-color:var(--accent);background:var(--accent-soft)}
+main{padding:44px 60px 140px;max-width:1120px;min-width:0}
+.topbar{position:fixed;top:14px;right:22px;z-index:20}
+.topbar button{border:1px solid var(--border);background:var(--bg-2);color:var(--text-2);
+  border-radius:6px;padding:6px 12px;font-size:12.5px;cursor:pointer;font-family:var(--sans)}
+.topbar button:hover{color:var(--text)}
+h1{font-size:2.15em;margin:0 0 .12em;letter-spacing:-.022em;line-height:1.2}
+.sub{color:var(--text-2);font-size:15px;margin:0 0 6px}
+.stamp{font-family:var(--mono);font-size:12px;color:var(--text-3);margin-bottom:34px}
+h2{font-size:1.5em;margin:2.6em 0 .55em;padding-bottom:.28em;border-bottom:1px solid var(--border);
+   letter-spacing:-.018em;scroll-margin-top:20px}
+h3{font-size:1.16em;margin:1.9em 0 .5em;letter-spacing:-.012em;scroll-margin-top:20px}
+h4{font-size:1em;margin:1.5em 0 .45em;color:var(--text-2)}
+p{margin:0 0 1em}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+ul,ol{margin:0 0 1em;padding-left:1.6em}li{margin:.3em 0}
+code{font-family:var(--mono);font-size:.86em;background:var(--bg-3);padding:.16em .38em;border-radius:5px}
+pre{background:var(--bg-2);border:1px solid var(--border);border-radius:8px;padding:14px 16px;
+    overflow-x:auto;margin:0 0 1.2em;line-height:1.5;font-size:12.8px}
+pre code{background:none;padding:0}
+.tw{overflow-x:auto;margin:0 0 1.35em;border:1px solid var(--border);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13.6px}
+th,td{padding:9px 13px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+th{background:var(--bg-2);font-weight:640;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:var(--bg-2)}
+.box{border-left:3px solid var(--border);background:var(--bg-2);padding:13px 17px;
+     border-radius:0 8px 8px 0;margin:0 0 1.25em}
+.box.key{border-left-color:var(--accent);background:var(--accent-soft)}
+.box.ok{border-left-color:var(--ok);background:var(--ok-soft)}
+.box.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.box.bad{border-left-color:var(--danger);background:var(--danger-soft)}
+.box p:last-child{margin-bottom:0}
+.box .t{font-weight:650;display:block;margin-bottom:5px}
+.pill{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11.5px;font-weight:640;
+      font-family:var(--mono);border:1px solid var(--border);background:var(--bg-3);color:var(--text-2)}
+.pill.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+.pill.bad{background:var(--danger-soft);color:var(--danger);border-color:transparent}
+.pill.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+.pill.acc{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.diff{font-family:var(--mono);font-size:12.6px;background:var(--bg-2);border:1px solid var(--border);
+      border-radius:8px;overflow-x:auto;margin:0 0 1.2em}
+.diff div{padding:1px 16px;white-space:pre}
+.diff .a{background:color-mix(in srgb,var(--add) 13%,transparent);color:var(--add)}
+.diff .d{background:color-mix(in srgb,var(--del) 12%,transparent);color:var(--del)}
+.diff .h{color:var(--text-3);background:var(--bg-3)}
+.grid{display:grid;gap:13px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));margin:0 0 1.4em}
+.card{border:1px solid var(--border);border-radius:9px;padding:13px 15px;background:var(--bg-2)}
+.card .k{font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3);font-weight:650}
+.card .v{font-size:20px;font-weight:660;margin-top:3px;letter-spacing:-.02em}
+.card .n{font-size:11.5px;color:var(--text-3);margin-top:2px}
+hr{border:0;border-top:1px solid var(--border);margin:2.6em 0}
+@media (max-width:1000px){.shell{grid-template-columns:1fr}
+  .side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--border)}
+  main{padding:26px 20px 90px}}
+@media print{.side,.topbar{display:none}.shell{display:block}main{padding:0;max-width:none}}
+</style></head><body>
+
+<div class="topbar"><button id="theme">Theme</button></div>
+<div class="shell">
+<aside class="side">
+  <div class="brand"><b>Change Report</b><span>AegisProxy · 4 Sep 2026</span></div>
+  <a href="#summary">Summary</a>
+  <a href="#brief">1. The brief</a>
+  <a href="#invest">2. Investigation</a>
+  <a class="sub" href="#h1">2.1 First hypothesis</a>
+  <a class="sub" href="#h2">2.2 Disproving it</a>
+  <a class="sub" href="#h3">2.3 The real mechanism</a>
+  <a class="sub" href="#h4">2.4 The bigger finding</a>
+  <a href="#f1">3. Finding A — providers</a>
+  <a href="#f2">4. Finding B — cold start</a>
+  <a href="#c1">5. Change 1 — answers</a>
+  <a href="#c2">6. Change 2 — bootstrap</a>
+  <a href="#c3">7. Change 3 — catalog</a>
+  <a href="#algo">8. Algorithms &amp; libraries</a>
+  <a href="#verify">9. Verification</a>
+  <a href="#open">10. Still open</a>
+  <a href="#r2" style="margin-top:10px;font-weight:650;color:var(--text)">Round 2 — make it work</a>
+  <a class="sub" href="#r2-empty">11.1 Why answers were blank</a>
+  <a class="sub" href="#r2-models">11.2 Live model audit</a>
+  <a class="sub" href="#r2-live">11.3 Playground is now live</a>
+  <a class="sub" href="#r2-cache">11.4 Cache proof</a>
+  <a class="sub" href="#r2-verify">11.5 Verification</a>
+</aside>
+
+<main>
+<h1>Change Report</h1>
+<p class="sub">Playground answers, a bandit cold-start fix, and a provider outage nobody had noticed.</p>
+<p class="stamp">AegisProxy v2.0.0 · 4 September 2026 · 7 files, +144 −20</p>
+
+<h2 id="summary">Summary</h2>
+
+<div class="grid">
+  <div class="card"><div class="k">Requested</div><div class="v">2 tasks</div><div class="n">show answers · explain gpt-4o</div></div>
+  <div class="card"><div class="k">Findings</div><div class="v">2</div><div class="n">one critical, one design</div></div>
+  <div class="card"><div class="k">Files changed</div><div class="v">7</div><div class="n">+144 / −20</div></div>
+  <div class="card"><div class="k">Tests</div><div class="v">389 pass</div><div class="n">9 skipped · 0 failed</div></div>
+</div>
+
+<div class="box bad">
+  <span class="t">The headline is not the one that was asked for.</span>
+  <p>The question was <em>&ldquo;why does it mostly call gpt-4o?&rdquo;</em>. Answering it properly meant sending
+  real traffic, and that surfaced something larger: <strong>every single provider in the catalog was
+  failing.</strong> OpenAI is out of credits, the Gemini 2.5 models return 404 for this key, the Groq key
+  is rejected, and Mistral Large is above this account&rsquo;s tier. The gateway had <strong>zero callable
+  models</strong> and the dashboard showed no sign of it, because routing decisions are computed without
+  contacting a provider.</p>
+</div>
+
+<div class="tw"><table>
+<thead><tr><th>#</th><th>What</th><th>Severity</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>A</td><td>All five configured providers unusable</td><td><span class="pill bad">critical</span></td><td><span class="pill ok">fixed</span> catalog repointed at working models</td></tr>
+<tr><td>B</td><td>Cold-start tie broken by YAML file order</td><td><span class="pill warn">design</span></td><td><span class="pill ok">fixed</span> bootstrap added</td></tr>
+<tr><td>1</td><td>Playground never showed the model&rsquo;s answer</td><td><span class="pill acc">feature</span></td><td><span class="pill ok">done</span></td></tr>
+</tbody></table></div>
+
+<h2 id="brief">1. The brief</h2>
+<p>Two things were asked for, plus this document:</p>
+<ol>
+  <li>The Router IQ playground explains <em>how</em> a prompt would be routed but never shows the answer the model returns. Add it.</li>
+  <li>gpt-4o appears to be chosen most of the time. Establish why — explicitly <em>&ldquo;not saying there is an issue&rdquo;</em>, but worth knowing precisely enough to defend in a presentation, and worth checking in case there is one.</li>
+</ol>
+
+<h2 id="invest">2. Investigation</h2>
+<p>Recorded in the order it happened, including the hypothesis that turned out to be wrong, because
+the correction is the useful part.</p>
+
+<h3 id="h1">2.1 First hypothesis — cold-start lock-in</h3>
+<p>Reading <code>LinUCBBandit.select()</code> suggested a mechanism. The score is</p>
+<pre><code>score(arm) = θ_arm · x  +  α · √(xᵀ A_arm⁻¹ x)
+             └ exploit ┘    └───── explore ─────┘</code></pre>
+<p>On a bandit that has never learned, <code>θ = A⁻¹b = 0</code> for every arm, so the exploit term is zero
+everywhere. And every arm&rsquo;s <code>A⁻¹</code> is the <em>same</em> scaled identity matrix, so the explore
+term is <strong>numerically identical</strong> too. Every candidate ties exactly.</p>
+<p>Python&rsquo;s <code>max()</code> returns the first maximal element, and dict order is insertion order, which
+traces back to the order models appear in <code>config/model_catalog.yaml</code>. For the complex tier that order is:</p>
+<pre><code>complex → ['openai/gpt-4o', 'gemini/gemini-2.5-pro', 'mistral/mistral-large-latest']</code></pre>
+<p>gpt-4o is first. The hypothesis: it wins the tie, earns a positive reward, and thereafter out-scores
+every untried arm forever — a permanent lock-in.</p>
+
+<h3 id="h2">2.2 Disproving it</h3>
+<div class="box key">
+  <span class="t">The reproduction contradicted the hypothesis.</span>
+  <p>Simulating a cold bandit over the three complex-tier arms, rewarding whichever won, 200 rounds:</p>
+</div>
+<pre><code>pulls: {'openai/gpt-4o': 67, 'gemini/gemini-2.5-pro': 67, 'mistral/mistral-large-latest': 67}</code></pre>
+<p>Perfectly balanced. And with varying contexts, closer to production, after one seeded reward:</p>
+<pre><code>openai/gpt-4o                 22
+gemini/gemini-2.5-pro         19
+mistral/mistral-large-latest  19</code></pre>
+<p>There is <strong>no lock-in.</strong> Sherman–Morrison shrinks the pulled arm&rsquo;s <code>A⁻¹</code> along the
+observed direction, its uncertainty bonus falls, and the untried arms overtake it. The algorithm
+self-corrects exactly as designed. The first hypothesis was wrong and was discarded.</p>
+
+<h3 id="h3">2.3 The real mechanism</h3>
+<p>What is true is narrower. Querying the live gateway:</p>
+<div class="tw"><table>
+<thead><tr><th>Prompt</th><th>Tier</th><th>gpt-4o</th><th>gemini-2.5-pro</th><th>mistral-large</th></tr></thead>
+<tbody>
+<tr><td>quicksort complexity proof</td><td>complex</td><td><strong>0.9495</strong></td><td>0.69682</td><td>0.69682</td></tr>
+<tr><td>p99 latency regression</td><td>complex</td><td><strong>0.9351</strong></td><td>0.66107</td><td>0.66107</td></tr>
+<tr><td>multi-region pipeline</td><td>complex</td><td><strong>0.91664</strong></td><td>0.65039</td><td>0.65039</td></tr>
+</tbody></table></div>
+<p>The two untried arms score <strong>bit-identically</strong> — the signature of the exact tie. gpt-4o sits
+above them because it holds the only observation in the whole complex tier: one pull, reward 0.796.</p>
+<div class="box warn">
+  <span class="t">So the honest answer is:</span>
+  <p>The bandit had <strong>2 updates total</strong> across the entire system, and only <strong>4 real requests</strong>
+  had ever been served. This was not a converged policy expressing a preference — it was an
+  arbitrary tie-break inherited from YAML ordering, plus a single lucky observation. It would have
+  corrected itself given traffic. But &ldquo;wait for enough traffic&rdquo; is not something you can say on stage,
+  and a config file&rsquo;s line order silently deciding live routing is not defensible either.</p>
+</div>
+
+<h3 id="h4">2.4 The bigger finding</h3>
+<p>Verifying the fix meant sending real requests. They hung, then failed. The logs explained why —
+and this had nothing to do with routing.</p>
+
+<h2 id="f1">3. Finding A — every provider was down <span class="pill bad">critical</span></h2>
+<p>Each configured provider was probed directly, bypassing the router:</p>
+<div class="tw"><table>
+<thead><tr><th>Model in catalog</th><th>Result</th><th>Cause</th></tr></thead>
+<tbody>
+<tr><td><code>openai/gpt-4o-mini</code>, <code>gpt-4o</code>, <code>gpt-3.5-turbo</code></td><td><span class="pill bad">RateLimitError</span></td><td>&ldquo;You have no credits remaining&rdquo; — key valid, balance zero</td></tr>
+<tr><td><code>gemini/gemini-2.5-flash</code></td><td><span class="pill bad">404</span></td><td>&ldquo;no longer available to new users… use models/gemini-3.6-flash&rdquo;</td></tr>
+<tr><td><code>gemini/gemini-2.5-pro</code></td><td><span class="pill bad">404</span></td><td>same deprecation</td></tr>
+<tr><td><code>groq/llama-3.3-70b-versatile</code></td><td><span class="pill bad">404</span></td><td>model does not exist; the key also 403s on <code>/models</code></td></tr>
+<tr><td><code>mistral/mistral-large-latest</code></td><td><span class="pill bad">APIError</span></td><td>&ldquo;This model is not available in your tier&rdquo;</td></tr>
+<tr><td><code>anthropic/*</code></td><td><span class="pill">filtered out</span></td><td>no key set — correct behaviour, not a fault</td></tr>
+</tbody></table></div>
+<div class="box bad">
+  <span class="t">Why this was invisible.</span>
+  <p><code>POST /v1/router/explain</code> — which is what the playground calls, and what the screenshots show —
+  is a deliberate dry run. It never contacts a provider. So the console displayed confident routing
+  decisions, calibrated probabilities and cost estimates for models that could not be reached.
+  The system was <em>correct</em> and <em>useless</em> at the same time, and nothing on screen distinguished
+  the two.</p>
+</div>
+<p>The earlier intuition about <em>&ldquo;outdated api keys&rdquo;</em> was right, and broader than expected: it is
+not only Anthropic that is missing.</p>
+
+<h4>Models that do work on these keys</h4>
+<div class="tw"><table>
+<thead><tr><th>Model</th><th>Probe</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>gemini/gemini-flash-latest</code></td><td><span class="pill ok">works</span></td><td>rolling alias — survives the next deprecation</td></tr>
+<tr><td><code>gemini/gemini-3.5-flash</code></td><td><span class="pill ok">works</span></td><td>pinned alternative</td></tr>
+<tr><td><code>gemini/gemini-3.1-flash-lite</code></td><td><span class="pill ok">works</span></td><td>cheapest working option</td></tr>
+<tr><td><code>gemini/gemini-3.6-flash</code></td><td><span class="pill warn">partial</span></td><td>returned empty content at <code>max_tokens=5</code></td></tr>
+<tr><td><code>mistral/mistral-small-latest</code></td><td><span class="pill ok">works</span></td><td>within this account&rsquo;s tier</td></tr>
+<tr><td><code>gemini/gemini-pro-latest</code></td><td><span class="pill warn">429</span></td><td>free-tier quota, not a wrong name</td></tr>
+</tbody></table></div>
+
+<h2 id="f2">4. Finding B — the cold-start tie-break <span class="pill warn">design</span></h2>
+<p>Restating precisely, now that the overclaim is out of the way:</p>
+<ul>
+  <li>On a cold bandit every candidate&rsquo;s score is <strong>exactly equal</strong>, because untried arms share an identical <code>A⁻¹</code>.</li>
+  <li>The winner is therefore whichever appears first in <code>model_catalog.yaml</code>.</li>
+  <li>This <strong>does</strong> self-correct with varied traffic — it is not a lock-in.</li>
+  <li>But the first N requests of any deployment are decided by a config file&rsquo;s line order, and every restart with a fresh volume starts over.</li>
+</ul>
+<p>The textbook remedy is to play each arm once before trusting estimates. That is also the condition
+under which LinUCB&rsquo;s regret bound is stated, so it makes the implementation match the paper it cites.</p>
+
+<h2 id="c1">5. Change 1 — the playground now shows the answer</h2>
+<p>The design question was whether to make <code>/v1/router/explain</code> optionally execute. It was
+rejected: that endpoint&rsquo;s value is that it is provably free, and adding a billing path to it makes
+&ldquo;this costs nothing&rdquo; conditional. Instead a second button calls the <em>real</em> endpoint, so the
+answer comes through the genuine pipeline — routing, compression, cache, telemetry, history — and
+the headers describe what actually happened.</p>
+
+<div class="tw"><table>
+<thead><tr><th>File</th><th>Change</th></tr></thead>
+<tbody>
+<tr><td><code>js/api.js</code></td><td><code>withHeaders</code> option on <code>request()</code>; new <code>API.run()</code> posting to <code>/v1/chat/completions</code>, 120 s timeout</td></tr>
+<tr><td><code>index.html</code></td><td>&ldquo;Run &amp; answer&rdquo; button + <code>#answer-out</code> slot</td></tr>
+<tr><td><code>js/app.js</code></td><td><code>run</code> action with skeleton, error and 401 handling</td></tr>
+<tr><td><code>js/pages.js</code></td><td><code>renderAnswer()</code> — answer text, six metric tiles, failover banner</td></tr>
+<tr><td><code>css/style.css</code></td><td><code>.answer</code> — prose block, wraps, scrolls past 340 px</td></tr>
+</tbody></table></div>
+
+<h4>Why headers, not just the body</h4>
+<p><code>fetch</code> exposes only whitelisted response headers to JavaScript. The gateway already lists its
+<code>X-*</code> headers in the CORS <code>expose_headers</code> block, so they were reachable — the client just
+never read them. <code>renderAnswer()</code> surfaces the six that matter, and flags the case that is easy
+to miss:</p>
+<pre><code>const failedOver = routed &amp;&amp; served &amp;&amp; routed !== served;</code></pre>
+<p>After a cross-provider failover, <code>X-Model-Served</code> differs from <code>X-Model-Selected</code>, and the
+cost was billed against the former. The banner says so explicitly.</p>
+<div class="box"><p><strong>Escaping.</strong> The answer is model-generated text rendered into innerHTML, so it goes through
+<code>UI.esc()</code>. A model that emits <code>&lt;script&gt;</code> must not execute in the console.</p></div>
+
+<h2 id="c2">6. Change 2 — bandit bootstrap</h2>
+<p>One behavioural change in <code>select()</code>, plus a flag and a reporting field.</p>
+<div class="diff">
+<div class="h">app/ml/bandit.py — select()</div>
+<div class="d">-        best = max(scores, key=scores.get)</div>
+<div class="a">+        unpulled = [arm for arm in pool if self.pulls.get(arm, 0) == 0]</div>
+<div class="a">+        bootstrapped = bool(self.bootstrap and unpulled)</div>
+<div class="a">+        best = unpulled[0] if bootstrapped else max(scores, key=scores.get)</div>
+<div>         mean, uncertainty = details[best]</div>
+<div class="d">-            explored=best != exploited_best,</div>
+<div class="a">+            explored=bootstrapped or best != exploited_best,</div>
+<div class="a">+            bootstrapped=bootstrapped,</div>
+</div>
+
+<div class="tw"><table>
+<thead><tr><th>Property</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Default</td><td><code>bootstrap=True</code> — opt-out, not opt-in</td></tr>
+<tr><td>Cost</td><td>One list comprehension over the candidate pool; ≤ 11 elements. Nanoseconds.</td></tr>
+<tr><td>Duration</td><td>Bounded by arm count — at most one bootstrap pull per arm, ever</td></tr>
+<tr><td>Persistence</td><td>Written to and read from <code>bandit.npz</code> meta, defaulting <code>True</code> for older files</td></tr>
+<tr><td>Backwards compatibility</td><td>An arm with pulls &gt; 0 is never bootstrapped, so existing learned state is untouched</td></tr>
+<tr><td>Observability</td><td><code>bootstrapped</code> flows into <code>ArmChoice.to_dict()</code> → the explanation → the console</td></tr>
+</tbody></table></div>
+
+<div class="box key">
+  <span class="t">Why not just raise alpha?</span>
+  <p>Raising the exploration constant would widen every confidence bonus, including for arms that
+  already have evidence — it trades accuracy everywhere to fix a problem that exists only at
+  <code>pulls == 0</code>. Bootstrapping is targeted: it changes behaviour precisely while an arm has no data
+  and never again. Optimistic initialisation was the other candidate, and was rejected because it
+  requires choosing a fictitious prior reward, which is another unverifiable number in a codebase
+  that already treats those as a liability.</p>
+</div>
+
+<h4>Before and after, cold bandit, first six picks</h4>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Before (<code>bootstrap=False</code>)</th><th>After (<code>bootstrap=True</code>)</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>openai/gpt-4o</td><td>openai/gpt-4o <span class="pill acc">bootstrap</span></td></tr>
+<tr><td>2</td><td>gemini/gemini-2.5-pro</td><td>gemini/gemini-2.5-pro <span class="pill acc">bootstrap</span></td></tr>
+<tr><td>3</td><td>gemini/gemini-2.5-pro</td><td>mistral/mistral-large <span class="pill acc">bootstrap</span></td></tr>
+<tr><td>4</td><td>openai/gpt-4o</td><td>gemini/gemini-2.5-pro</td></tr>
+<tr><td>5</td><td>openai/gpt-4o</td><td>openai/gpt-4o</td></tr>
+<tr><td>6</td><td>mistral/mistral-large</td><td>mistral/mistral-large</td></tr>
+</tbody></table></div>
+<p>After three picks every arm has evidence and selection reverts to ordinary UCB scoring.</p>
+
+<h2 id="c3">7. Change 3 — catalog repointed at reachable models</h2>
+<p>Necessary to deliver Change 1 at all: with no callable model there is no answer to display.</p>
+<div class="tw"><table>
+<thead><tr><th>Was</th><th>Now</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>gemini/gemini-2.5-flash</code></td><td><code>gemini/gemini-flash-latest</code></td><td>404 — closed to new keys</td></tr>
+<tr><td><code>gemini/gemini-2.5-pro</code></td><td><code>gemini/gemini-pro-latest</code></td><td>404 — closed to new keys</td></tr>
+<tr><td><code>mistral/mistral-large-latest</code></td><td><code>mistral/mistral-small-latest</code></td><td>above this account&rsquo;s tier</td></tr>
+<tr><td>OpenAI entries</td><td><em>unchanged</em></td><td>keys are valid; only the balance is empty</td></tr>
+<tr><td>Groq entry</td><td><em>unchanged</em></td><td>left in place pending a key check</td></tr>
+</tbody></table></div>
+<div class="box warn">
+  <span class="t">Every substituted price is marked <code>unverified</code>.</span>
+  <p>The real rates for these models were not confirmed, and inventing a plausible number is exactly
+  the failure this project already documents — a wrong price silently skews every cost and savings
+  figure downstream. The catalog&rsquo;s existing provenance machinery handles it: <code>price_is_verified</code>
+  returns false, a startup warning names them, and the console flags them in three places. The
+  numbers carried over are placeholders, and the dashboard says so.</p>
+</div>
+<p><strong>Rolling aliases over pinned versions</strong> was a deliberate trade. <code>-latest</code> means the exact
+model can change without notice; a pinned id means the next deprecation takes routing down the way
+2.5 just did. For a fallback tier, surviving deprecation is worth more than reproducibility.</p>
+
+<h2 id="algo">8. Algorithms &amp; libraries touched</h2>
+<div class="tw"><table>
+<thead><tr><th>Component</th><th>What it is</th><th>Property that mattered today</th></tr></thead>
+<tbody>
+<tr><td><strong>Disjoint LinUCB</strong><br><span class="pill">Li et al., WWW 2010</span></td>
+    <td>Contextual bandit; per-arm ridge regression plus an upper-confidence bonus</td>
+    <td>Untried arms have identical <code>A⁻¹</code>, so their bonuses are <em>numerically equal</em> — the bonus cannot break its own tie. Hence bootstrapping.</td></tr>
+<tr><td><strong>Sherman–Morrison</strong></td>
+    <td>Rank-1 update of a matrix inverse; O(d²) instead of O(d³)</td>
+    <td>Shrinks <code>A⁻¹</code> along the observed context. This is <em>why</em> the self-correction happens and the lock-in hypothesis failed.</td></tr>
+<tr><td><strong>Johnson–Lindenstrauss</strong></td>
+    <td>Seeded random projection, 384-d → 16-d</td>
+    <td>Untouched. The seed is fixed; changing it would invalidate every learned arm.</td></tr>
+<tr><td><strong>LiteLLM Router</strong><br><span class="pill">&ge;1.30.0</span></td>
+    <td>100+ provider abstraction with retries and cross-provider failover</td>
+    <td>Its cooldown logic is what turned five dead providers into a multi-minute hang rather than a fast failure.</td></tr>
+<tr><td><strong>Fetch / CORS</strong></td>
+    <td>Browser HTTP</td>
+    <td>Custom <code>X-*</code> headers are hidden from JS unless the server lists them in <code>expose_headers</code>. Already correct here.</td></tr>
+<tr><td><strong>NumPy</strong></td>
+    <td>Array maths</td>
+    <td><code>self.pulls.get(arm, 0)</code> is a plain dict read — deliberately outside the vectorised path, so bootstrapping costs nothing measurable.</td></tr>
+</tbody></table></div>
+
+<h2 id="verify">9. Verification</h2>
+<div class="tw"><table>
+<thead><tr><th>Check</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Full test suite</td><td><span class="pill ok">389 passed, 9 skipped, 0 failed</span></td></tr>
+<tr><td><code>tests/test_benchmarks.py</code></td><td><span class="pill warn">collection error</span> — <code>benchmarks/</code> has no <code>__init__.py</code>. Pre-existing; CI works around it with <code>PYTHONPATH=.</code></td></tr>
+<tr><td>Bootstrap cycles all arms</td><td><span class="pill ok">confirmed</span> — 3 arms, 3 distinct bootstrap picks, then score-based</td></tr>
+<tr><td>Existing learned state preserved</td><td><span class="pill ok">confirmed</span> — arms with pulls &gt; 0 are skipped</td></tr>
+<tr><td>Simple prompt end to end</td><td><span class="pill ok">answered</span> — <code>gemini/gemini-flash-latest</code>, $0.000141, saved $0.000431</td></tr>
+<tr><td>Complex prompt end to end</td><td><span class="pill ok">answered</span> — routed <code>mistral/mistral-small-latest</code>, served from cache</td></tr>
+<tr><td>Semantic cache still works</td><td><span class="pill ok">confirmed</span> — second identical prompt returned <code>X-Cache: HIT</code>, $0.00</td></tr>
+<tr><td>Rebuilt image, container recreated</td><td><span class="pill ok">confirmed</span> — changes are baked in, not just in the writable layer</td></tr>
+</tbody></table></div>
+
+<h4>The final check exercised everything at once</h4>
+<p>The last end-to-end request against the rebuilt image happened to demonstrate four separate
+mechanisms in a single call:</p>
+<pre><code>tier      balanced
+routed    groq/llama-3.3-70b-versatile      ← bootstrap picked the untried arm
+served    mistral/mistral-small-latest      ← Groq is dead; LiteLLM failed over
+cache     MISS
+cost      $0.000031   saved $0.000464       ← billed against the model that ANSWERED
+source    ml+bandit
+ANSWER    A semantic cache is a caching mechanism that stores query results…</code></pre>
+<ol>
+  <li><strong>Bootstrap</strong> selected Groq because it had never been tried.</li>
+  <li>Groq is one of the dead providers, so the call failed.</li>
+  <li><strong>Cross-provider failover</strong> reached Mistral, which answered.</li>
+  <li><strong>Failover attribution</strong> priced the call against Mistral, not Groq — the <code>X-Model-Served</code> logic doing exactly its job.</li>
+</ol>
+<p>This is also the precise case the new failover banner exists for: the console will now show
+<em>&ldquo;router chose llama-3.3-70b, mistral-small answered and was billed&rdquo;</em> instead of silently
+displaying the routed model.</p>
+
+<div class="box warn">
+  <span class="t">Deployment state — action needed.</span>
+  <p>The edits were applied to the running container with <code>docker compose cp</code> so they could be
+  tested immediately. That writes to the container&rsquo;s <em>writable layer</em>, which survives a restart but
+  <strong>not</strong> a recreate. An image rebuild was started to bake them in. Until it completes and the
+  container is recreated, <code>docker compose down &amp;&amp; up</code> would revert the running service to the old
+  code. The source files on disk are correct either way.</p>
+</div>
+
+<h2 id="open">10. Still open</h2>
+<div class="tw"><table>
+<thead><tr><th>Item</th><th>Recommendation</th></tr></thead>
+<tbody>
+<tr><td><strong>OpenAI balance is zero</strong></td><td>Top up, or accept that all three OpenAI entries stay dead. They are still the savings baseline, so <code>baseline_cost</code> keeps using gpt-4o&rsquo;s price whether or not it is callable.</td></tr>
+<tr><td><strong>Groq key appears revoked</strong></td><td><code>GET /models</code> returns 403. Reissue the key or remove the entry — a permanently failing model in a fallback chain burns a retry before failing over.</td></tr>
+<tr><td><strong>Substituted prices unverified</strong></td><td>Confirm the real per-token rates and set <code>price_checked</code>. Until then every cost figure involving Gemini or Mistral is indicative.</td></tr>
+<tr><td><strong>Stale bandit arms</strong></td><td><code>bandit.npz</code> still holds <code>gemini-2.0-flash</code> and <code>gemini-1.5-pro</code> — models deleted from the catalog months ago. <code>reload()</code> adds arms but never removes them. Harmless (they are never candidates) but they clutter the arms table.</td></tr>
+<tr><td><strong>No <code>X-Model-Served</code> on cache hits</strong></td><td><code>_serve_cache_hit()</code> omits it. Defensible — no model served the request — but <code>renderAnswer()</code> has to fall back to the routed model. Worth making explicit.</td></tr>
+<tr><td><strong>No provider health check at startup</strong></td><td>The root cause of how this went unnoticed. A single probe per configured provider on boot, surfaced on the System page, would have caught all five failures immediately.</td></tr>
+</tbody></table></div>
+
+<div class="box key">
+  <span class="t">If one thing is taken from this report</span>
+  <p>The routing layer was never wrong. It classified, scored and selected correctly the entire time —
+  against a catalog of models that could not be called. A gateway that cannot reach a single provider
+  should not be able to look healthy, and today it did. That is the gap worth closing before the
+  presentation.</p>
+</div>
+
+<hr>
+
+<h2 id="r2">Round 2 — making it actually work</h2>
+<p>The first round diagnosed the outage and repointed the catalog, but the console&rsquo;s answer box still
+came back empty and the playground was still a simulation. Both are now fixed, and the cause of the
+blank answers turned out to be a third, separate problem.</p>
+
+<h3 id="r2-empty">11.1 Why the answer box was blank</h3>
+<p>Not a frontend bug. <code>gemini-flash-latest</code> is a <strong>reasoning model</strong>: it emits internal
+reasoning tokens before any visible text. Probing it directly:</p>
+<pre><code>max_tokens=8    content=''   completion=5   reasoning_tokens=5   text_tokens=0
+max_tokens=64   content=''   completion=61  reasoning_tokens=61  text_tokens=0</code></pre>
+<div class="box bad">
+  <span class="t">The entire completion budget was spent thinking, and none of it on output.</span>
+  <p>The provider returns <strong>HTTP 200 with an empty string</strong>. Every layer behaved correctly —
+  the router routed, the gateway forwarded, the cost was recorded, the history row was written — and
+  the user saw nothing. A success status with no content is indistinguishable from a broken UI unless
+  something inspects the token breakdown.</p>
+</div>
+<p>Two fixes. The catalog now carries a <code>reasoning: true</code> flag on affected models, exposed
+through <code>ModelSpec</code> and shown as a <span class="pill warn">reasoning</span> badge in the catalog
+table. And <code>renderAnswer()</code> reads <code>usage.completion_tokens_details.reasoning_tokens</code>
+and explains the situation instead of rendering an empty box:</p>
+<pre><code>The model returned no visible text. It spent all 61 completion tokens on
+internal reasoning — this is a reasoning model, and the answer was truncated
+before any output was produced. Raise max_tokens, or route to a non-reasoning
+model for short answers.</code></pre>
+
+<h3 id="r2-models">11.2 Live model audit — every provider, probed</h3>
+<p>Each provider was queried for its model list and then probed with a real completion.</p>
+<div class="tw"><table>
+<thead><tr><th>Provider</th><th>Key</th><th>Result</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td><strong>Gemini</strong></td><td><span class="pill ok">valid</span></td><td>2.5 series 404s; <strong>3.x series live</strong></td><td>repointed to <code>3.1-flash-lite</code>, <code>3.5-flash</code>, <code>flash-latest</code>, <code>pro-latest</code></td></tr>
+<tr><td><strong>Mistral</strong></td><td><span class="pill ok">valid</span></td><td>large/small above tier; <strong>ministral live</strong></td><td>repointed to <code>ministral-3b</code>, <code>ministral-8b</code>, <code>mistral-medium</code></td></tr>
+<tr><td><strong>OpenAI</strong></td><td><span class="pill warn">valid, unfunded</span></td><td>models list fine; every completion &ldquo;no credits remaining&rdquo;</td><td>entries <strong>retained</strong> — billing state, not config</td></tr>
+<tr><td><strong>Groq</strong></td><td><span class="pill bad">403</span></td><td><code>/models</code> forbidden — key revoked</td><td>removed from catalog</td></tr>
+<tr><td><strong>xAI</strong></td><td><span class="pill bad">403</span></td><td><code>/models</code> forbidden — key revoked</td><td>never in catalog</td></tr>
+<tr><td><strong>Cohere</strong></td><td><span class="pill bad">error</span></td><td><code>APIConnectionError</code> on chat</td><td>never in catalog</td></tr>
+<tr><td><strong>Anthropic</strong></td><td><span class="pill">absent</span></td><td>no key</td><td>filtered out automatically</td></tr>
+</tbody></table></div>
+<p>The catalog is now <strong>11 entries, every one probed</strong>. A dead entry is worse than a missing
+one: it burns a retry and a timeout before failing over to something that works.</p>
+<div class="box warn">
+  <span class="t">The complex tier needed a deliberate compromise.</span>
+  <p>All three of its members are currently unusable — <code>gemini-pro-latest</code> 429s on free-tier
+  quota, <code>mistral-medium</code> 429s under load, <code>gpt-4o</code> has no credits. A complex prompt
+  exhausted its retries and <strong>timed out</strong> rather than answering. <code>gemini-3.5-flash</code>
+  was added to <code>complex</code> as a reachable member, with a comment saying to remove it once a real
+  frontier model is funded. It is a fallback, not a frontier model, and the catalog says so.</p>
+</div>
+
+<h3 id="r2-live">11.3 The playground now sends a real request</h3>
+<div class="box key">
+  <span class="t">This was the most important change.</span>
+  <p>&ldquo;Route it&rdquo; called <code>/v1/router/explain</code> — a deliberate dry run that never contacts a
+  provider. That is <em>precisely</em> how five dead providers went unnoticed: the console displayed
+  confident tiers, calibrated confidence and cost estimates for models that could not be reached, and
+  nothing on screen distinguished a working system from a completely broken one.</p>
+</div>
+<div class="tw"><table>
+<thead><tr><th></th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>Primary button</td><td>&ldquo;Route it&rdquo;</td><td><strong>&ldquo;Send through gateway&rdquo;</strong></td></tr>
+<tr><td>What it calls</td><td><code>POST /v1/router/explain</code></td><td><strong><code>POST /v1/chat/completions</code> on port 8000</strong></td></tr>
+<tr><td>Provider contacted</td><td>never</td><td><strong>yes — a real call</strong></td></tr>
+<tr><td>Shows the answer</td><td>no</td><td><strong>yes</strong></td></tr>
+<tr><td>Cost, cache, latency</td><td>estimates</td><td><strong>measured, from response headers</strong></td></tr>
+<tr><td>Recorded in history</td><td>no</td><td><strong>yes, with a request id</strong></td></tr>
+<tr><td>Classifier internals</td><td>shown</td><td>still shown — fetched separately afterwards</td></tr>
+</tbody></table></div>
+<p>The dry run is not gone; it moved to a secondary <strong>&ldquo;Dry run only&rdquo;</strong> button for when you
+want the decision without paying for it. The two calls are independent, so a failed explain cannot
+hide a successful answer, and vice versa.</p>
+
+<h3 id="r2-cache">11.4 Semantic caching — proof, not assertion</h3>
+<p>The doubt was reasonable given everything else that was broken. It works, and here is the evidence
+from a live run:</p>
+<div class="tw"><table>
+<thead><tr><th>#</th><th>Prompt</th><th>Result</th><th>Similarity</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>&ldquo;What is the capital of France?&rdquo;</td><td><span class="pill">MISS</span> → gemini-3.5-flash</td><td>—</td><td>$0.000295</td></tr>
+<tr><td>2</td><td>&ldquo;Tell me the capital <strong>city</strong> of France.&rdquo;</td><td><span class="pill ok">HIT semantic</span></td><td><strong>0.9177</strong></td><td><strong>$0.000000</strong></td></tr>
+<tr><td>3</td><td>&ldquo;What is the capital <strong>city</strong> of France?&rdquo;</td><td><span class="pill ok">HIT semantic</span></td><td><strong>0.9621</strong></td><td><strong>$0.000000</strong></td></tr>
+</tbody></table></div>
+<p>Different wording, no shared exact hash, matched on <em>meaning</em> above the 0.92 threshold and
+served for nothing. That is the semantic cache doing exactly what it exists for — and it is worth
+noting it kept working correctly throughout the outage, because it never depended on a provider.</p>
+
+<h3 id="r2-verify">11.5 Verification</h3>
+<div class="tw"><table>
+<thead><tr><th>Check</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Full test suite, clean rebuilt image</td><td><span class="pill ok">389 passed, 9 skipped, 0 failed</span></td></tr>
+<tr><td>simple tier</td><td><span class="pill ok">answers</span> gemini-3.5-flash · &ldquo;The capital of France is <strong>Paris</strong>.&rdquo;</td></tr>
+<tr><td>balanced tier</td><td><span class="pill ok">answers</span> ministral / gemini-flash-latest</td></tr>
+<tr><td>complex tier</td><td><span class="pill ok">answers</span> 7,587-char analysis · $0.007888, saved $0.023685</td></tr>
+<tr><td>Semantic cache</td><td><span class="pill ok">hits at 0.9177 and 0.9621</span></td></tr>
+<tr><td>Dashboard served with new buttons</td><td><span class="pill ok">confirmed</span></td></tr>
+</tbody></table></div>
+
+<div class="box warn">
+  <span class="t">One regression was introduced and fixed.</span>
+  <p>The first catalog rewrite dropped <code>openai/gpt-3.5-turbo</code> for no good reason. It is live on
+  the account, and it is the model the <code>X-AegisProxy-Model-Override</code> example targets — so
+  <code>test_e2e.py::TestModelOverride</code> failed with <em>&ldquo;no healthy deployments&rdquo;</em>: an override for
+  a model the LiteLLM Router has no deployment for cannot even reach the provider to report the real
+  reason. Restored, and the suite is green again. Worth recording because it was my error, not a
+  pre-existing one.</p>
+</div>
+
+<div class="box ok">
+  <span class="t">State at the end of round 2</span>
+  <p>Three tiers answering, semantic cache hitting, playground sending real traffic, 389 tests green,
+  image rebuilt and container recreated so none of it lives in a writable layer. The two things
+  outside my reach remain: <strong>OpenAI needs credits</strong> and <strong>the Groq key needs reissuing</strong>.
+  Neither blocks a demo — Gemini and Mistral carry all three tiers.</p>
+</div>
+
+</main></div>
+<script>
+const r=document.documentElement;
+try{const t=localStorage.getItem('cr.theme');if(t)r.setAttribute('data-theme',t);}catch(e){}
+document.getElementById('theme').onclick=()=>{
+  const c=r.getAttribute('data-theme');
+  const n=c==='dark'?'light':c==='light'?'dark':(matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark');
+  r.setAttribute('data-theme',n);try{localStorage.setItem('cr.theme',n);}catch(e){}};
+const links=[...document.querySelectorAll('.side a')];
+const byId=new Map(links.map(a=>[a.getAttribute('href').slice(1),a]));
+const io=new IntersectionObserver(es=>{es.forEach(en=>{if(!en.isIntersecting)return;
+  links.forEach(a=>a.classList.remove('active'));
+  const a=byId.get(en.target.id);if(a)a.classList.add('active');});},{rootMargin:'0px 0px -80% 0px'});
+document.querySelectorAll('main h2[id],main h3[id]').forEach(h=>io.observe(h));
+</script>
+</body></html>

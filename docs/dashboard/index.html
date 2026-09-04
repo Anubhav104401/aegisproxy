@@ -275,17 +275,22 @@
             <div class="card-body" id="ml-card"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h3>Routing playground</h3><span class="sub">dry run — nothing is billed</span></div>
+            <div class="card-head"><h3>Routing playground</h3><span class="sub">live — sends a real request through the gateway</span></div>
             <div class="card-body">
               <div class="field">
                 <textarea id="explain-input" placeholder="Paste a prompt to see how it would be routed…&#10;&#10;e.g. Refactor this service to use dependency injection and explain the trade-offs."></textarea>
               </div>
               <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-                <button class="btn primary" data-action="explain">Route it</button>
+                <button class="btn primary" data-action="explain" title="POSTs to /v1/chat/completions on port 8000 — the real pipeline, a real provider call, a real answer">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m5 3 14 9-14 9V3z"/></svg>
+                  Send through gateway
+                </button>
+                <button class="btn" data-action="dryrun" title="Classifier only — calls no provider and bills nothing">Dry run only</button>
                 <button class="btn sm" data-sample="Hi there, thanks!">sample: greeting</button>
                 <button class="btn sm" data-sample="Analyze the time and space complexity of this quicksort implementation, prove the average case, and suggest optimisations.">sample: analysis</button>
                 <button class="btn sm" data-sample="Fix the SQL injection vulnerability in this login handler.">sample: safety</button>
               </div>
+              <div id="answer-out" style="margin-top:14px"></div>
               <div id="explain-out" style="margin-top:14px"></div>
             </div>
           </div>

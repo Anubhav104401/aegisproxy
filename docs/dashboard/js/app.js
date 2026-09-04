@@ -173,14 +173,66 @@
     'palette': openPalette,
     'close-modal': UI.closeModal,
 
+    /* The primary action is a REAL request to the gateway on port 8000.
+       It was a dry run before, which meant the playground could show a
+       confident routing decision for a model that could not actually be
+       reached - which is exactly how five dead providers went unnoticed.
+       Now the answer, the model, the cost and the cache result all come
+       from a request that genuinely happened. The classifier internals are
+       fetched afterwards, since the chat response cannot carry them. */
     'explain': async () => {
       const prompt = $('explain-input').value.trim();
       if (!prompt) { UI.toast('Enter a prompt first', 'warn'); return; }
+      $('answer-out').innerHTML = '<div class="skel" style="height:120px"></div>';
+      $('explain-out').innerHTML = '';
+
+      try {
+        Pages.renderAnswer(await API.run(prompt));
+      } catch (err) {
+        $('answer-out').innerHTML = UI.empty(
+          err.status === 401 ? 'Authentication required'
+            : err.status === 503 ? 'No provider could serve this'
+            : 'The gateway could not answer',
+          err.message, 'alert');
+      }
+
+      /* Best-effort: a failed explain must not hide a successful answer. */
+      try {
+        $('explain-out').innerHTML = '<div class="skel" style="height:100px"></div>';
+        Pages.renderExplain(await API.explain(prompt));
+      } catch (err) {
+        $('explain-out').innerHTML = UI.empty('Classifier detail unavailable', err.message, 'alert');
+      }
+    },
+
+    /* Kept for when you want the decision without paying for it. */
+    'dryrun': async () => {
+      const prompt = $('explain-input').value.trim();
+      if (!prompt) { UI.toast('Enter a prompt first', 'warn'); return; }
+      $('answer-out').innerHTML = '';
       $('explain-out').innerHTML = '<div class="skel" style="height:120px"></div>';
       try {
         Pages.renderExplain(await API.explain(prompt));
+        UI.toast('Dry run — no provider was called', 'info', 3000);
       } catch (err) {
         $('explain-out').innerHTML = UI.empty('Could not route', err.message, 'alert');
+      }
+    },
+
+    /* Route it → explain only, nothing billed.
+       Run it   → the real pipeline, so the answer is the actual answer.
+       Both render, so you can compare the prediction against the result. */
+    'run': async () => {
+      const prompt = $('explain-input').value.trim();
+      if (!prompt) { UI.toast('Enter a prompt first', 'warn'); return; }
+      const host = $('answer-out');
+      host.innerHTML = '<div class="skel" style="height:110px"></div>';
+      try {
+        Pages.renderAnswer(await API.run(prompt));
+      } catch (err) {
+        host.innerHTML = UI.empty(
+          err.status === 401 ? 'Authentication required' : 'Could not get an answer',
+          err.message, 'alert');
       }
     },
 

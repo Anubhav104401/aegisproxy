@@ -387,6 +387,9 @@ const Pages = (() => {
       { label: 'Context', cls: 'num', render: m => UI.compact(m.context_window) },
       { label: 'Quality prior', cls: 'num', render: m => m.quality.toFixed(2) },
       { label: 'Typical latency', cls: 'num', render: m => UI.ms(m.typical_latency_ms) },
+      { label: 'Kind', render: m => m.reasoning
+          ? UI.badge('reasoning', 'warn')
+          : '<span class="dim">standard</span>' },
       { label: 'Status', render: m => m.available
           ? UI.badge('available', 'ok')
           : `<span class="badge" title="Set ${UI.esc(m.provider_key || 'the provider key')} to enable">no key</span>` },
@@ -463,6 +466,58 @@ const Pages = (() => {
       <div class="confusion" style="grid-template-columns:repeat(${size},1fr)">${cells}</div>
       <div class="dim" style="margin-top:8px;font-size:11.5px">
         Per-class F1: ${labels.map(l => `${UI.esc(l)} ${tier.per_class[l].f1}`).join(' · ')}
+      </div>`;
+  }
+
+  /* The answer the model actually returned, plus the response headers that
+     describe how it got there. `X-Model-Served` is the one that matters:
+     after a cross-provider failover it differs from what the router chose,
+     and it is what the cost was billed against. */
+  function renderAnswer({ body, headers }) {
+    const host = $('answer-out');
+    const raw = body?.choices?.[0]?.message?.content;
+    const usage = body?.usage || {};
+
+    /* A reasoning model spends its completion budget on internal thinking
+       and can return an empty string with a 200 status. That is not a
+       gateway failure and must not render as a blank box - the token
+       accounting is the evidence, so show it. */
+    const reasoningTokens = usage?.completion_tokens_details?.reasoning_tokens ?? 0;
+    const isEmpty = !raw || !String(raw).trim();
+    const text = isEmpty
+      ? (reasoningTokens > 0
+          ? `The model returned no visible text. It spent all ${reasoningTokens} completion `
+            + `tokens on internal reasoning — this is a reasoning model, and the answer was `
+            + `truncated before any output was produced. Raise max_tokens, or route to a `
+            + `non-reasoning model for short answers.`
+          : 'The model returned an empty response.')
+      : raw;
+
+    const routed = headers['x-model-selected'];
+    const served = headers['x-model-served'] || routed;
+    const failedOver = routed && served && routed !== served;
+    const hit = (headers['x-cache'] || 'MISS').toUpperCase() === 'HIT';
+
+    const tiles = [
+      ['Answered by', `<span class="mono" style="font-size:13px">${UI.esc(UI.shortModel(served))}</span>`],
+      ['Cache', hit ? UI.badge(`HIT · ${headers['x-cache-kind'] || ''}`.trim(), 'ok') : UI.badge('MISS')],
+      ['Cost', UI.usd(Number(headers['x-cost-usd']))],
+      ['Saved', `<span style="color:var(--ok)">${UI.usd(Number(headers['x-saved-usd']))}</span>`],
+      ['Latency', UI.ms(Number(headers['x-response-time-ms']))],
+      ['Tokens', `${UI.num(usage.prompt_tokens)} / ${UI.num(usage.completion_tokens)}`],
+    ].map(([k, v]) => `<div class="explain-cell"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
+
+    host.innerHTML = `
+      <h4 style="margin:0 0 8px;font-size:12.5px">Answer
+        <span class="badge ok" style="margin-left:6px">live request</span></h4>
+      <div class="answer${isEmpty ? ' empty' : ''}">${UI.esc(text)}</div>
+      ${failedOver ? `<div class="badge warn" style="margin-top:10px">
+        failover — router chose <span class="mono">${UI.esc(UI.shortModel(routed))}</span>,
+        <span class="mono">${UI.esc(UI.shortModel(served))}</span> answered and was billed</div>` : ''}
+      <div class="explain-grid" style="margin-top:12px">${tiles}</div>
+      <div class="dim" style="margin-top:8px;font-size:11.5px">
+        This was a real call: it was billed, cached, and written to history as
+        <span class="mono">${UI.esc((headers['x-request-id'] || '').slice(0, 8))}…</span>
       </div>`;
   }
 
@@ -855,6 +910,6 @@ const Pages = (() => {
 
   return {
     overview, live, history, router, cache, pointers, costs, system, settings,
-    showRequest, renderExplain, fail,
+    showRequest, renderExplain, renderAnswer, fail,
   };
 })();

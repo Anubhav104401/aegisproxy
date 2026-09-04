@@ -530,6 +530,18 @@ textarea { resize: vertical; min-height: 92px; font-family: var(--mono); font-si
 .bar-fill { height: 100%; border-radius: 4px; background: var(--accent); transition: width .35s ease; }
 .bar-fill.neg { background: var(--danger); }
 
+/* The model's answer. Prose, not code - so a readable measure and normal
+   wrapping, unlike pre.json which must preserve exact formatting. */
+.answer {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-sm); padding: 13px 15px;
+  font-size: 13.5px; line-height: 1.6; white-space: pre-wrap;
+  word-break: break-word; max-height: 340px; overflow-y: auto;
+}
+
+.answer.empty { border-left-color: var(--warn); color: var(--text-2); font-style: italic; }
+
 pre.json {
   background: var(--surface-3); border: 1px solid var(--border);
   border-radius: var(--r-sm); padding: 12px; overflow-x: auto;
